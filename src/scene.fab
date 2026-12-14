@@ -266,7 +266,7 @@ class SceneStore {
         if node ⊨ none then return null
         mut list<SceneHandle> updated_handles ← copy handles
         updated_handles.append(handle)
-        mut SceneTraversal traversal ← SceneTraversal {handles = updated_handles, remaining = remaining - 1}
+        mut _ traversal ← SceneTraversal {handles = updated_handles, remaining = remaining - 1}
         for from node.children let child_handle {
             let SceneTraversal ∪ none current ← self.traverse_preorder(child_handle, traversal.handles, traversal.remaining)
             if current ⊨ none then return null
@@ -285,7 +285,7 @@ class SceneStore {
         if effectively_visible {
             updated_handles.append(handle)
         }
-        mut SceneTraversal traversal ← SceneTraversal {handles = updated_handles, remaining = remaining - 1}
+        mut _ traversal ← SceneTraversal {handles = updated_handles, remaining = remaining - 1}
         for from node.children let child_handle {
             let SceneTraversal ∪ none current ← self.traverse_visible_preorder(child_handle, traversal.handles, traversal.remaining, effectively_visible)
             if current ⊨ none then return null
@@ -310,7 +310,7 @@ class SceneStore {
                 }
             }
         }
-        mut SceneTraversal traversal ← SceneTraversal {handles = updated_handles, remaining = remaining - 1}
+        mut _ traversal ← SceneTraversal {handles = updated_handles, remaining = remaining - 1}
         for from node.children let child_handle {
             let SceneTraversal ∪ none current ← self.traverse_visible_mesh_preorder(child_handle, traversal.handles, traversal.remaining, effectively_visible)
             if current ⊨ none then return null
@@ -337,7 +337,7 @@ class SceneStore {
                 }
             }
         }
-        mut SceneMeshResourceTraversal traversal ← SceneMeshResourceTraversal {resources = updated_resources, remaining = remaining - 1}
+        mut _ traversal ← SceneMeshResourceTraversal {resources = updated_resources, remaining = remaining - 1}
         for from node.children let child_handle {
             let SceneMeshResourceTraversal ∪ none current ← self.traverse_visible_mesh_resources_preorder(child_handle, traversal.resources, updated_seen, traversal.remaining, effectively_visible)
             if current ⊨ none then return null
@@ -365,7 +365,7 @@ class SceneStore {
                 }
             }
         }
-        mut resource.ResourceHandleTraversal traversal ← resource.ResourceHandleTraversal {handles = updated_handles, remaining = remaining - 1}
+        mut _ traversal ← resource.ResourceHandleTraversal {handles = updated_handles, remaining = remaining - 1}
         for from node.children let child_handle {
             let resource.ResourceHandleTraversal ∪ none current ← self.visible_mesh_resource_handles_preorder(child_handle, traversal.handles, updated_seen, traversal.remaining, effectively_visible, geometry_handles)
             if current ⊨ none then return null
@@ -610,7 +610,7 @@ fn visible_meshes(ref SceneStore store, ref SceneHandle root, matrix<f32, [4, 4]
     # Single traversal: collect all visible mesh data at once
     let SceneTraversal ∪ none traversal ← store.traverse_visible_mesh_preorder(root, empty, store.slots.length(), true)
     if traversal ⊨ none then return null
-    mut VisibleMeshes meshes ← VisibleMeshes {}
+    mut _ meshes ← VisibleMeshes {}
     for from traversal.handles let handle {
         let SceneNode ∪ none node ← store.take(handle)
         if node ⊨ none then return null

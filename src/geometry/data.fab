@@ -371,7 +371,7 @@ class Geometry {
             }
         }
         let list<f32> positions ← self.position_values()
-        let vector<f32, size 3> zero ← [0.0, 0.0, 0.0] ↦ vector<f32, size 3>
+        let vf32[3] zero ↤ [0.0, 0.0, 0.0]
         mut list<vector<f32, size 3>> sums ← empty
         for exclusive self.vertex_count {
             sums.append(zero)
