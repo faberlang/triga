@@ -1,0 +1,330 @@
++++ toml
+locale = "en"
+
++++ faber
+# Public import: triga:bvh
+# Host-built triangle hierarchy, stackless device queries. One ray per lane.
+# Input order is the stable primitive ID, independent of tree ordering.
+
+@ public
+class Triangle {
+    let vf32[3] a
+    let vf32[3] b
+    let vf32[3] c
+
+    fn valid() → bool {
+        for exclusive 3 let i {
+            if ¬ self.a[i].finite() or ¬ self.b[i].finite() or ¬ self.c[i].finite() then return false
+        }
+        return true
+    }
+
+    fn centroid() → vector<f32, [3]> {
+        return self.a / 3.0 + self.b / 3.0 + self.c / 3.0
+    }
+}
+
+# Stable median split on the widest centroid axis. Equal keys are assigned
+# in input order, so even coincident triangles produce a balanced tree.
+fn build<size M>(ref list<Triangle> faces, ref list<int> ids, int node, mut tf32[M, 6] bounds,
+    mut ti32[M] primitive, mut ti32[M] escape) → void {
+    let _ first ← faces[ids[0]]
+    mut _ low ← first.a
+    mut _ high ← first.a
+    mut _ left ← first.centroid()
+    mut _ right ← first.centroid()
+    for from ids let id {
+        let _ tri ← faces[id]
+        low ← low ⊓ tri.a ⊓ tri.b ⊓ tri.c
+        high ← high ⊔ tri.a ⊔ tri.b ⊔ tri.c
+        let _ centroid ← tri.centroid()
+        left ← left ⊓ centroid
+        right ← right ⊔ centroid
+    }
+    for exclusive 3 let axis {
+        bounds[[node, axis]] ← low[axis]
+        bounds[[node, axis + 3]] ← high[axis]
+    }
+    let int count ← ids.length()
+
+    # Preorder packs each full binary subtree into 2 * count - 1 rows.
+    escape[[node]] ↤ node + 2 * count - 1 ⊥ (-1)
+    if count ≡ 1 {
+        primitive[[node]] ↤ ids[0] ⊥ (-1)
+        return
+    }
+    primitive[[node]] ← -1
+    let _ extent ← right - left
+    mut int axis ← 0
+    if extent[1] ≻ extent[axis] then axis ← 1
+    if extent[2] ≻ extent[axis] then axis ← 2
+    let int mid ← count / 2
+    mut list<f32> keys ← empty
+    for from ids let id {
+        let _ centroid ← faces[id].centroid()
+        keys.append(centroid[axis])
+    }
+    let _ sorted ← keys.sorted()
+    let f32 pivot ← sorted[mid]
+    mut int ties ← mid
+    for from keys let key {
+        if key ≺ pivot then ties ← ties - 1
+    }
+    mut list<int> lower ← empty
+    mut list<int> upper ← empty
+    for from ids at [i] let id {
+        if keys[i] ≺ pivot or (keys[i] ≡ pivot and ties ≻ 0) {
+            lower.append(id)
+            if keys[i] ≡ pivot then ties ← ties - 1
+        }
+        else {
+            upper.append(id)
+        }
+    }
+    build(faces, lower, node + 1, mut bounds, mut primitive, mut escape)
+    build(faces, upper, node + 2 * mid, mut bounds, mut primitive, mut escape)
+}
+
+@ public
+fn pack<size T, size M>(ref list<Triangle> faces, mut tf32[T, 9] triangles, mut tf32[M, 6] bounds,
+    mut ti32[M] primitive, mut ti32[M] escape) → void ⇥ string {
+    if T ≡ 0 or T ≻ 67108864 or T ≢ faces.length() then throw "invalid BVH triangle count"
+    if M ≢ 2 * T - 1 then throw "BVH needs two nodes per triangle minus one"
+    for from faces let tri {
+        if ¬ tri.valid() then throw "nonfinite triangle vertex"
+    }
+    mut list<int> ids ← empty
+    for from faces at [i] let tri {
+        ids.append(i)
+        for exclusive 3 let j {
+            triangles[[i, j]] ← tri.a[j]
+            triangles[[i, j + 3]] ← tri.b[j]
+            triangles[[i, j + 6]] ← tri.c[j]
+        }
+    }
+    build(faces, ids, 0, mut bounds, mut primitive, mut escape)
+}
+
+kernel xyz(f32 x, f32 y, f32 z) → vf32[3] {
+    return [x, y, z] ↦ vector<f32, [3]>
+}
+
+# Intersect a closed slab, including a ray parallel to a face on its boundary.
+kernel slab(f32 origin, f32 direction, f32 low, f32 high) → vf32[2] {
+    if direction ≡ 0.0 ∷ f32 {
+        if origin ≺ low or origin ≻ high then return [1.0, -1.0] ↦ vector<f32, [2]>
+        return [-1.0e30, 1.0e30] ↦ vector<f32, [2]>
+    }
+    let f32 a ← (low - origin) / direction
+    let f32 b ← (high - origin) / direction
+    if direction ≻ 0.0 then return [a, b] ↦ vector<f32, [2]>
+    return [b, a] ↦ vector<f32, [2]>
+}
+
+kernel overlaps(vf32[3] o, vf32[3] d, vf32[3] low, vf32[3] high, f32 lo, f32 hi) → bool {
+    let _ x ← slab(o[0], d[0], low[0], high[0])
+    let _ y ← slab(o[1], d[1], low[1], high[1])
+    let _ z ← slab(o[2], d[2], low[2], high[2])
+    let f32 entry ← lo ⊔ x[0] ⊔ y[0] ⊔ z[0]
+    let f32 exit ← hi ⊓ x[1] ⊓ y[1] ⊓ z[1]
+    return entry ≼ exit
+}
+
+# Two-sided Möller-Trumbore. Return (t,u,v), with a negative t on a miss.
+kernel triangle_hit(vf32[3] o, vf32[3] d, vf32[3] a, vf32[3] e1, vf32[3] e2) → vf32[3] {
+    let _ p ← d × e2
+    let f32 det ← e1 ⋅ p
+    let _ miss ← xyz(-1.0, 0.0, 0.0)
+    if det ≡ 0.0 ∷ f32 then return miss
+    let _ from_a ← o - a
+    let f32 u ← from_a ⋅ p / det
+    if u ≺ 0.0 or u ≻ 1.0 then return miss
+    let _ q ← from_a × e1
+    let f32 v ← d ⋅ q / det
+    if v ≺ 0.0 or u + v ≻ 1.0 then return miss
+    return xyz(e2 ⋅ q / det, u, v)
+}
+
+# A disabled lane has an empty interval. Both queries use [lo,hi).
+# With any_hit set, the first accepted blocker is enough for a shadow ray.
+@ public
+kernel trace<size R, size T, size M>(tf32[R] ox, tf32[R] oy, tf32[R] oz, tf32[R] dx, tf32[R] dy, tf32[R] dz,
+    tf32[R] lower, tf32[R] upper, tf32[T, 9] triangles, tf32[M, 6] bounds, ti32[M] primitive, ti32[M] escape,
+    mut ti32[R] ids, mut tf32[R] distances, mut tf32[R] bary_u, mut tf32[R] bary_v, mut tf32[R] nx, mut tf32[R] ny,
+    mut tf32[R] nz, mut ti32[R] tests, i32 any_hit) → void ⇥ string {
+    for from lower with upper at [i] thread lane let lo with hi {
+        let _ o ← xyz(ox[[i]], oy[[i]], oz[[i]])
+        let _ d ← xyz(dx[[i]], dy[[i]], dz[[i]])
+        mut i32 node ← 0
+        mut i32 best ← -1
+        mut _ point ← xyz(hi, 0.0, 0.0)
+        mut _ normal ← xyz(0.0, 0.0, 0.0)
+        mut i32 tested ← 0
+        mut bool invalid ← false
+        if M ≻ 134217728 or T ≻ 67108864 then throw "BVH index exceeds device bounds"
+        if T ≡ 0 or M ≢ 2 * T - 1 then throw "invalid BVH size"
+        for exclusive M {
+            if node ≽ M or lo ≽ hi or lo ≺ 0.0 then break
+
+            # A bounded row keeps flattened offsets inside the device i32 range.
+            let _ row ← node % 134217728
+            let _ low ← xyz(bounds[[row, 0]], bounds[[row, 1]], bounds[[row, 2]])
+            let _ high ← xyz(bounds[[row, 3]], bounds[[row, 4]], bounds[[row, 5]])
+            let i32 next ← escape[[node]]
+            let i32 id ← primitive[[node]]
+            if next ≼ node or next ≻ M or id ≽ T or id ≺ -1 {
+                invalid ← true
+                break
+            }
+            if ¬ overlaps(o, d, low, high, lo, point[0]) {
+                node ← next
+            }
+            elif id ≺ 0 {
+                node ← node + 1
+            }
+            else {
+                let _ index ← id % 67108864
+                let _ a ← xyz(triangles[[index, 0]], triangles[[index, 1]], triangles[[index, 2]])
+                let _ b ← xyz(triangles[[index, 3]], triangles[[index, 4]], triangles[[index, 5]])
+                let _ c ← xyz(triangles[[index, 6]], triangles[[index, 7]], triangles[[index, 8]])
+                let _ e1 ← b - a
+                let _ e2 ← c - a
+                let _ hit ← triangle_hit(o, d, a, e1, e2)
+                tested ← tested + 1
+                if hit[0] ≽ lo and (hit[0] ≺ point[0] or (hit[0] ≡ point[0] and best ≽ 0 and id ≺ best)) {
+                    best ← id
+                    point ← hit
+                    let _ face ← e1 × e2
+                    normal ← face / √ (face ⋅ face)
+                    if any_hit ≢ 0 then break
+                }
+                node ← next
+            }
+        }
+        if invalid then throw "invalid BVH link or primitive"
+        ids[[i]] ← best
+        distances[[i]] ← point[0]
+        bary_u[[i]] ← point[1]
+        bary_v[[i]] ← point[2]
+        nx[[i]] ← normal[0]
+        ny[[i]] ← normal[1]
+        nz[[i]] ← normal[2]
+        tests[[i]] ← tested
+    }
+}
+
+# Inclusive ranks on a binary activity mask. Integer prefix sums up to 2^24
+# are exact in f32. Keep the scan separate from computing the mask.
+@ public
+kernel ranks<size R>(tf32[R] mask) → tf32[R] {
+    return scan via sum from mask at [i] order asc thread lane let value {
+        return value
+    }
+}
+
+# Invert the inclusive ranks with one writer per destination. This stable
+# gather packs live rays first without scatter or a host count readback.
+# The tail has empty intervals and is skipped by trace.
+@ public
+kernel compact<size R>(tf32[R] limits, tf32[R] prefix, tf32[R] ox, tf32[R] oy, tf32[R] oz, tf32[R] dx, tf32[R] dy,
+    tf32[R] dz, mut tf32[R] qx, mut tf32[R] qy, mut tf32[R] qz, mut tf32[R] qdx, mut tf32[R] qdy, mut tf32[R] qdz,
+    mut tf32[R] packed_limits) → void ⇥ string {
+    for from prefix at [slot] thread lane {
+        if R ≻ 16777216 then throw "ray queue exceeds exact f32 prefix range"
+        let f32 wanted ← (slot ↦ f32) + 1.0
+        mut i32 low ← 0
+        mut i32 high ← R ↦ i32
+
+        # Empty tail slots and full queues need no search.
+        let f32 total ← prefix[[R - 1]]
+        if wanted ≻ total {
+            low ← high
+        }
+        elif total ≡ R ↦ f32 {
+            low ← slot ↦ i32
+        }
+        else {
+            for exclusive 25 {
+                if low ≽ high then break
+                let i32 mid ← (low + high) / 2
+                if prefix[[mid]] ≺ wanted {
+                    low ← mid + 1
+                }
+                else {
+                    high ← mid
+                }
+            }
+        }
+        if low ≺ R {
+            qx[[slot]] ← ox[[low]]
+            qy[[slot]] ← oy[[low]]
+            qz[[slot]] ← oz[[low]]
+            qdx[[slot]] ← dx[[low]]
+            qdy[[slot]] ← dy[[low]]
+            qdz[[slot]] ← dz[[low]]
+            packed_limits[[slot]] ← limits[[low]]
+        }
+        else {
+            packed_limits[[slot]] ← 0.0
+        }
+    }
+}
+
++++ faber test
+import from "triga:bvh"
+
+fn face(f32 x) → bvh.Triangle {
+    return bvh.Triangle {a ↤ [x,0.0,0.0], b ↤ [x+1.0,0.0,0.0], c ↤ [x,1.0,0.0]}
+}
+
+test "preorder skips an entire missed subtree and preserves input identity" {
+    let list<bvh.Triangle> faces ← [face(5.0),face(-3.0),face(2.0),face(0.0)]
+    mut tf32[4,9] triangles ← tf32[4,9] {}
+    mut tf32[7,6] bounds ← tf32[7,6] {}
+    mut ti32[7] ids ← ti32[7] {}
+    mut ti32[7] skip ← ti32[7] {}
+    do {
+        bvh.pack(faces,mut triangles,mut bounds,mut ids,mut skip)
+    } catch err {
+        panic err
+    }
+    assert bounds[[0,0]] ≡ (-3.0 ∷ f32)
+    assert bounds[[0,3]] ≡ (6.0 ∷ f32)
+    assert ids[[0]] ≅ -1 and skip[[0]] ≅ 7
+    assert ids[[1]] ≅ -1 and skip[[1]] ≅ 4
+    assert ids[[2]] ≅ 1 and ids[[3]] ≅ 3
+    assert ids[[5]] ≅ 2 and ids[[6]] ≅ 0
+    assert triangles[[0,0]] ≡ (5.0 ∷ f32)
+}
+
+test "coincident centroids split stably even when every sort key ties" {
+    let list<bvh.Triangle> faces ← [face(0.0),face(0.0),face(0.0)]
+    mut tf32[3,9] triangles ← tf32[3,9] {}
+    mut tf32[5,6] bounds ← tf32[5,6] {}
+    mut ti32[5] ids ← ti32[5] {}
+    mut ti32[5] skip ← ti32[5] {}
+    do {
+        bvh.pack(faces,mut triangles,mut bounds,mut ids,mut skip)
+    } catch err {
+        panic err
+    }
+    assert ids[[1]] ≅ 0 and ids[[3]] ≅ 1 and ids[[4]] ≅ 2
+    assert skip[[0]] ≅ 5 and skip[[2]] ≅ 5
+}
+
+test "invalid vertices fail before any destination write" {
+    let list<bvh.Triangle> faces ← [face(2.0),face(NaN)]
+    mut tf32[2,9] triangles ← tf32[2,9] {}
+    mut tf32[3,6] bounds ← tf32[3,6] {}
+    mut ti32[3] ids ← ti32[3] {}
+    mut ti32[3] skip ← ti32[3] {}
+    mut bool rejected ← false
+    do {
+        bvh.pack(faces,mut triangles,mut bounds,mut ids,mut skip)
+    } catch err {
+        rejected ← err ≡ "nonfinite triangle vertex"
+    }
+    assert rejected
+    assert triangles[[0,0]] ≡ (0.0 ∷ f32)
+    assert skip[[0]] ≅ 0
+}
