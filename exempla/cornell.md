@@ -94,3 +94,9 @@ To compare a larger pair of square PFM files from the same settings, run
 ```sh
 faber run scripta/compare-cornell.fab -- 512 cpu.pfm metal.pfm
 ```
+
+Set `OUTSIDE=1` to copy the candidate program outside the library and exercise
+the installed compiler's separate consumer path. For example,
+`OUTSIDE=1 ./scripta/check-cornell metal` runs both CPU references inside
+the checkout and the Metal candidate outside it. External compilation can
+take considerably longer than an in-package run.

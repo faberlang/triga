@@ -1,19 +1,26 @@
 #!/usr/bin/env bash
-# Run from a checkout named triga. Keep linear RGB files in a unique directory for inspection.
+# Keep linear RGB files in a unique directory for inspection.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 compiler="${FABER_BIN:-faber}"
 device="${1:-cpu}"
 out="$(mktemp -d "${TMPDIR:-/tmp}/triga-cornell.XXXXXXXX")"
+scene="$root/exempla/cornell.fab"
+candidate="$scene"
+if [[ "${OUTSIDE:-0}" == 1 ]]; then
+  candidate="$out/cornell.fab"
+  cp "$scene" "$candidate"
+fi
 echo "Cornell PFM outputs in $out"
+
 # 63 paths exercise a partial final batch. A one-bounce control must have
 # no energy on the occluded front face of the smaller block.
 render() {
-  "$compiler" run --library-home "$root/.." --device "$1" "$root/exempla/cornell.fab" -- 96 63 "$2" pfm > "$out/$3.pfm"
+  "$compiler" run --library-home "$root/.." --device "$1" "$2" -- 96 63 "$3" pfm > "$out/$4.pfm"
 }
 "$compiler" run --library-home "$root/.." --device "$device" "$root/scripta/check-light.fab"
-render cpu 6 reference
-render cpu 1 direct
-render "$device" 6 candidate
+render cpu "$scene" 6 reference
+render cpu "$scene" 1 direct
+render "$device" "$candidate" 6 candidate
 "$compiler" run --library-home "$root/.." "$root/scripta/compare-cornell.fab" -- 96 \
   "$out/reference.pfm" "$out/candidate.pfm" "$out/direct.pfm"
