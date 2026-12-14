@@ -9,7 +9,7 @@ locale = "en"
 #
 # Carriers: vector<f32, size N> and matrix<f32, [R, C]> are language types, and
 # their arithmetic is the language's: `v[i]` lane reads, `m[[r, c]]` cell reads
-# (row-major: row r, column c), `+ - * ⊙ · × ⊗ ᵀ`, `⤒ ⤓`, `.norm()`, and the
+# (row-major: row r, column c), `+ - * ⊙ · × ⊗ ⊺`, `⤒ ⤓`, `.norm()`, and the
 # `√`, `sin` and `cos` on f32. Triga wraps none of them.
 # Triga owns Box<N>, TransformPayload, Quaternion, Euler, Color, Sphere,
 # Plane, Ray, and face/camera fact classes, plus three small vector helpers
@@ -49,7 +49,7 @@ class TransformPayload {
     fn model_value(int index) → f32 ∪ none {
         if self.values.length() ≢ 32 then return null
 
-        if index ≺ 0 or index ≥ 16 then return null
+        if index ≺ 0 or index ≽ 16 then return null
 
         return self.values[index]
     }
@@ -57,7 +57,7 @@ class TransformPayload {
     fn view_projection_value(int index) → f32 ∪ none {
         if self.values.length() ≢ 32 then return null
 
-        if index ≺ 0 or index ≥ 16 then return null
+        if index ≺ 0 or index ≽ 16 then return null
 
         return self.values[index + 16]
     }
@@ -126,9 +126,9 @@ fn affine_determinant(matrix<f32, [4, 4]> m) → f32 {
 @ public
 fn apply_point(matrix<f32, [4, 4]> m, vector<f32, size 3> point) → vector<f32, size 3> {
     let vector<f32, size 4> p ← [point[0], point[1], point[2], 1.0] ↦ vector<f32, size 4>
-    let vector<f32, size 4> applied ← m · p
+    let vector<f32, size 4> applied ← m ⋅ p
     let f32 w ← applied[3]
-    let f32 divisor ← abs w ≤ 0.000001 ✓ 1.0 ✗ w
+    let f32 divisor ← abs w ≼ 0.000001 ✓ 1.0 ✗ w
     let vector<f32, size 4> divided ← applied * (1.0 / divisor)
     return [divided[0], divided[1], divided[2]] ↦ vector<f32, size 3>
 }
@@ -137,7 +137,7 @@ fn apply_point(matrix<f32, [4, 4]> m, vector<f32, size 3> point) → vector<f32,
 fn affine_inverse(matrix<f32, [4, 4]> m) → matrix<f32, [4, 4]> ∪ none {
     let f32 determinant ← affine_determinant(m)
 
-    if abs determinant ≤ 0.000001 then return null
+    if abs determinant ≼ 0.000001 then return null
 
     let f32 d ← 1.0 / determinant
     let f32 a00 ← m[[0, 0]]
@@ -184,23 +184,23 @@ class FaceCodeFacts {
 
 @ public
 fn face_code_valid(int code) → bool {
-    return code ≥ 1 and code ≤ 6
+    return code ≽ 1 and code ≼ 6
 }
 
 @ public
 fn face_code_axis_code(int code) → int ∪ none {
-    if not face_code_valid(code) then return null
+    if ¬face_code_valid(code) then return null
 
-    if code ≤ 2 then return 1
+    if code ≼ 2 then return 1
 
-    if code ≤ 4 then return 2
+    if code ≼ 4 then return 2
 
     return 3
 }
 
 @ public
 fn face_code_opposite(int code) → int ∪ none {
-    if not face_code_valid(code) then return null
+    if ¬face_code_valid(code) then return null
 
     if code % 2 ≡ 1 then return code + 1
 
@@ -209,7 +209,7 @@ fn face_code_opposite(int code) → int ∪ none {
 
 @ public
 fn face_code_x_offset(int code) → int ∪ none {
-    if not face_code_valid(code) then return null
+    if ¬face_code_valid(code) then return null
 
     let int negative ← -1
 
@@ -228,7 +228,7 @@ fn face_code_x_offset(int code) → int ∪ none {
 
 @ public
 fn face_code_y_offset(int code) → int ∪ none {
-    if not face_code_valid(code) then return null
+    if ¬face_code_valid(code) then return null
 
     let int negative ← -1
 
@@ -247,7 +247,7 @@ fn face_code_y_offset(int code) → int ∪ none {
 
 @ public
 fn face_code_z_offset(int code) → int ∪ none {
-    if not face_code_valid(code) then return null
+    if ¬face_code_valid(code) then return null
 
     let int negative ← -1
 
@@ -320,35 +320,35 @@ fn face_code_color(int code) → Color ∪ none {
 
 @ public
 fn face_code_facts(int code) → FaceCodeFacts ∪ none {
-    if not face_code_valid(code) then return null
+    if ¬face_code_valid(code) then return null
 
     let int ∪ none axis_code ← face_code_axis_code(code)
 
-    if axis_code is none then return null
+    if axis_code ⊨ none then return null
 
     let int ∪ none opposite_code ← face_code_opposite(code)
 
-    if opposite_code is none then return null
+    if opposite_code ⊨ none then return null
 
     let int ∪ none x_offset ← face_code_x_offset(code)
 
-    if x_offset is none then return null
+    if x_offset ⊨ none then return null
 
     let int ∪ none y_offset ← face_code_y_offset(code)
 
-    if y_offset is none then return null
+    if y_offset ⊨ none then return null
 
     let int ∪ none z_offset ← face_code_z_offset(code)
 
-    if z_offset is none then return null
+    if z_offset ⊨ none then return null
 
     let vector<f32, size 3> ∪ none normal ← face_code_normal(code)
 
-    if normal is none then return null
+    if normal ⊨ none then return null
 
     let Color ∪ none color ← face_code_color(code)
 
-    if color is none then return null
+    if color ⊨ none then return null
 
     return FaceCodeFacts { code = code, axis_code = axis_code, opposite_code = opposite_code, x_offset = x_offset, y_offset = y_offset, z_offset = z_offset, normal = normal, color = color }
 }
@@ -369,7 +369,7 @@ class Quaternion {
     fn normalized() → Quaternion {
         let f32 len ← √ (self.x * self.x + self.y * self.y + self.z * self.z + self.w * self.w)
 
-        if len ≤ 0.000001 then return quaternion(0.0, 0.0, 0.0, 1.0)
+        if len ≼ 0.000001 then return quaternion(0.0, 0.0, 0.0, 1.0)
 
         return quaternion(self.x / len, self.y / len, self.z / len, self.w / len)
     }
@@ -440,11 +440,11 @@ class Euler {
     fn compose(ref Euler other) → Quaternion ∪ none {
         let Quaternion ∪ none first ← self.to_quaternion()
 
-        if first is none then return null
+        if first ⊨ none then return null
 
         let Quaternion ∪ none second ← other.to_quaternion()
 
-        if second is none then return null
+        if second ⊨ none then return null
 
         let Quaternion product ← first.multiply(second)
         return product.normalized()
@@ -498,16 +498,16 @@ fn radians_from_degrees(f32 degrees) → f32 {
 
 @ public
 fn matrix_perspective(f32 fov_y_degrees, f32 aspect, f32 near, f32 far) → matrix<f32, [4, 4]> ∪ none {
-    if fov_y_degrees ≤ 0.0 or fov_y_degrees ≥ 180.0 then return null
+    if fov_y_degrees ≼ 0.0 or fov_y_degrees ≽ 180.0 then return null
 
-    if aspect ≤ 0.0 then return null
+    if aspect ≼ 0.0 then return null
 
-    if near ≤ 0.0 or far ≤ near then return null
+    if near ≼ 0.0 or far ≼ near then return null
 
     let f32 half_angle ← radians_from_degrees(fov_y_degrees) * 0.5
     let f32 sine ← sin half_angle
 
-    if abs sine ≤ 0.000001 then return null
+    if abs sine ≼ 0.000001 then return null
 
     let f32 focal ← cos half_angle / sine
     let f32 depth ← far / (near - far)
@@ -522,17 +522,17 @@ fn matrix_perspective(f32 fov_y_degrees, f32 aspect, f32 near, f32 far) → matr
 fn matrix_look_at(vector<f32, size 3> eye, vector<f32, size 3> target, vector<f32, size 3> up) → matrix<f32, [4, 4]> ∪ none {
     let vector<f32, size 3> forward ← normalized3(target - eye)
 
-    if forward.norm() ≤ 0.000001 then return null
+    if forward.norm() ≼ 0.000001 then return null
 
     let vector<f32, size 3> side ← normalized3(forward × up)
 
-    if side.norm() ≤ 0.000001 then return null
+    if side.norm() ≼ 0.000001 then return null
 
     let vector<f32, size 3> camera_up ← side × forward
     let vector<f32, size 4> c0 ← [side[0], camera_up[0], -forward[0], 0.0] ↦ vector<f32, size 4>
     let vector<f32, size 4> c1 ← [side[1], camera_up[1], -forward[1], 0.0] ↦ vector<f32, size 4>
     let vector<f32, size 4> c2 ← [side[2], camera_up[2], -forward[2], 0.0] ↦ vector<f32, size 4>
-    let vector<f32, size 4> c3 ← [-(side · eye), -(camera_up · eye), forward · eye, 1.0] ↦ vector<f32, size 4>
+    let vector<f32, size 4> c3 ← [-(side ⋅ eye), -(camera_up ⋅ eye), forward ⋅ eye, 1.0] ↦ vector<f32, size 4>
     return matrix_from_columns(c0, c1, c2, c3)
 }
 
@@ -569,7 +569,7 @@ class RayBoxHit {
     fn hit_face_offset_x() → int ∪ none {
         let int ∪ none code ← self.hit_face_code()
 
-        if code is none then return null
+        if code ⊨ none then return null
 
         return face_code_x_offset(code)
     }
@@ -577,7 +577,7 @@ class RayBoxHit {
     fn hit_face_offset_y() → int ∪ none {
         let int ∪ none code ← self.hit_face_code()
 
-        if code is none then return null
+        if code ⊨ none then return null
 
         return face_code_y_offset(code)
     }
@@ -585,7 +585,7 @@ class RayBoxHit {
     fn hit_face_offset_z() → int ∪ none {
         let int ∪ none code ← self.hit_face_code()
 
-        if code is none then return null
+        if code ⊨ none then return null
 
         return face_code_z_offset(code)
     }
@@ -593,14 +593,14 @@ class RayBoxHit {
     fn hit_face_facts() → FaceCodeFacts ∪ none {
         let int ∪ none code ← self.hit_face_code()
 
-        if code is none then return null
+        if code ⊨ none then return null
 
         return face_code_facts(code)
     }
 }
 
 fn axis_interval(f32 origin, f32 direction, f32 minimum, f32 maximum) → RayInterval ∪ none {
-    if abs direction ≤ 0.000001 {
+    if abs direction ≼ 0.000001 {
         if origin ≺ minimum or origin ≻ maximum then return null
 
         return RayInterval { minimum = -1000000000.0, maximum = 1000000000.0 }
@@ -612,17 +612,17 @@ fn axis_interval(f32 origin, f32 direction, f32 minimum, f32 maximum) → RayInt
 }
 
 fn hit_normal(Box<size 3> bounds, vector<f32, size 3> point) → vector<f32, size 3> {
-    if abs (point[0] - bounds.minima[0]) ≤ 0.0001 then return [-1.0, 0.0, 0.0] ↦ vector<f32, size 3>
+    if abs (point[0] - bounds.minima[0]) ≼ 0.0001 then return [-1.0, 0.0, 0.0] ↦ vector<f32, size 3>
 
-    if abs (point[0] - bounds.maxima[0]) ≤ 0.0001 then return [1.0, 0.0, 0.0] ↦ vector<f32, size 3>
+    if abs (point[0] - bounds.maxima[0]) ≼ 0.0001 then return [1.0, 0.0, 0.0] ↦ vector<f32, size 3>
 
-    if abs (point[1] - bounds.minima[1]) ≤ 0.0001 then return [0.0, -1.0, 0.0] ↦ vector<f32, size 3>
+    if abs (point[1] - bounds.minima[1]) ≼ 0.0001 then return [0.0, -1.0, 0.0] ↦ vector<f32, size 3>
 
-    if abs (point[1] - bounds.maxima[1]) ≤ 0.0001 then return [0.0, 1.0, 0.0] ↦ vector<f32, size 3>
+    if abs (point[1] - bounds.maxima[1]) ≼ 0.0001 then return [0.0, 1.0, 0.0] ↦ vector<f32, size 3>
 
-    if abs (point[2] - bounds.minima[2]) ≤ 0.0001 then return [0.0, 0.0, -1.0] ↦ vector<f32, size 3>
+    if abs (point[2] - bounds.minima[2]) ≼ 0.0001 then return [0.0, 0.0, -1.0] ↦ vector<f32, size 3>
 
-    if abs (point[2] - bounds.maxima[2]) ≤ 0.0001 then return [0.0, 0.0, 1.0] ↦ vector<f32, size 3>
+    if abs (point[2] - bounds.maxima[2]) ≼ 0.0001 then return [0.0, 0.0, 1.0] ↦ vector<f32, size 3>
 
     return [0.0, 0.0, 0.0] ↦ vector<f32, size 3>
 }
@@ -637,21 +637,21 @@ class Ray {
     }
 
     fn intersects_box(Box<size 3> box, f32 max_distance) → f32 ∪ none {
-        if not box_valid(box) then return null
+        if ¬box_valid(box) then return null
 
         if max_distance ≺ 0.0 then return null
 
         let RayInterval ∪ none x_interval ← axis_interval(self.origin[0], self.direction[0], box.minima[0], box.maxima[0])
 
-        if x_interval is none then return null
+        if x_interval ⊨ none then return null
 
         let RayInterval ∪ none y_interval ← axis_interval(self.origin[1], self.direction[1], box.minima[1], box.maxima[1])
 
-        if y_interval is none then return null
+        if y_interval ⊨ none then return null
 
         let RayInterval ∪ none z_interval ← axis_interval(self.origin[2], self.direction[2], box.minima[2], box.maxima[2])
 
-        if z_interval is none then return null
+        if z_interval ⊨ none then return null
 
         let f32 entry ← x_interval.minimum.maximum(y_interval.minimum).maximum(z_interval.minimum).maximum(0.0)
         let f32 exit ← x_interval.maximum.minimum(y_interval.maximum).minimum(z_interval.maximum).minimum(max_distance)
@@ -664,7 +664,7 @@ class Ray {
     fn box_hit(Box<size 3> box, f32 max_distance) → RayBoxHit ∪ none {
         let f32 ∪ none distance ← self.intersects_box(box, max_distance)
 
-        if distance is none then return null
+        if distance ⊨ none then return null
 
         let vector<f32, size 3> point ← self.point_at(distance)
         return RayBoxHit { distance = distance, point = point, normal = hit_normal(box, point) }
@@ -677,7 +677,7 @@ class Ray {
 fn normalized3(vector<f32, size 3> v) → vector<f32, size 3> {
     let f32 len ← v.norm()
 
-    if len ≤ 0.000001 then return [0.0, 0.0, 0.0] ↦ vector<f32, size 3>
+    if len ≼ 0.000001 then return [0.0, 0.0, 0.0] ↦ vector<f32, size 3>
 
     return v * (1.0 / len)
 }
@@ -689,11 +689,11 @@ fn lerp3(vector<f32, size 3> a, vector<f32, size 3> b, f32 amount) → vector<f3
 
 @ public
 fn project3(vector<f32, size 3> v, vector<f32, size 3> axis) → vector<f32, size 3> {
-    let f32 denominator ← axis · axis
+    let f32 denominator ← axis ⋅ axis
 
-    if denominator ≤ 0.000001 then return [0.0, 0.0, 0.0] ↦ vector<f32, size 3>
+    if denominator ≼ 0.000001 then return [0.0, 0.0, 0.0] ↦ vector<f32, size 3>
 
-    let f32 scale ← v · axis / denominator
+    let f32 scale ← v ⋅ axis / denominator
     return axis * scale
 }
 
@@ -744,7 +744,7 @@ fn camera_right_from_yaw(f32 yaw_degrees) → vector<f32, size 3> {
 
 @ public
 fn camera_planar_motion_from_yaw(f32 yaw_degrees, f32 forward_amount, f32 right_amount, f32 speed, f32 delta_seconds) → vector<f32, size 3> {
-    if speed ≤ 0.0 or delta_seconds ≤ 0.0 then return [0.0, 0.0, 0.0] ↦ vector<f32, size 3>
+    if speed ≼ 0.0 or delta_seconds ≼ 0.0 then return [0.0, 0.0, 0.0] ↦ vector<f32, size 3>
 
     let vector<f32, size 3> forward ← camera_planar_forward_from_yaw(yaw_degrees)
     let vector<f32, size 3> right ← camera_right_from_yaw(yaw_degrees)
@@ -785,7 +785,7 @@ class Sphere {
     mut f32 radius
 
     fn contains(vector<f32, size 3> point) → bool {
-        return (self.center - point).norm() ≤ self.radius
+        return (self.center - point).norm() ≼ self.radius
     }
 }
 
@@ -795,19 +795,19 @@ class Plane {
     mut f32 constant
 
     fn distance(vector<f32, size 3> point) → f32 {
-        return self.normal · point + self.constant
+        return self.normal ⋅ point + self.constant
     }
 }
 
 @ public
 fn box_valid(Box<size 3> box) → bool {
     let vector<f32, size 3> measure ← box.maxima - box.minima
-    return measure[0] ≥ 0.0 and measure[1] ≥ 0.0 and measure[2] ≥ 0.0
+    return measure[0] ≽ 0.0 and measure[1] ≽ 0.0 and measure[2] ≽ 0.0
 }
 
 @ public
 fn box_contains(Box<size 3> box, vector<f32, size 3> point) → bool {
-    return point[0] ≥ box.minima[0] and point[0] ≤ box.maxima[0] and point[1] ≥ box.minima[1] and point[1] ≤ box.maxima[1] and point[2] ≥ box.minima[2] and point[2] ≤ box.maxima[2]
+    return point[0] ≽ box.minima[0] and point[0] ≼ box.maxima[0] and point[1] ≽ box.minima[1] and point[1] ≼ box.maxima[1] and point[2] ≽ box.minima[2] and point[2] ≼ box.maxima[2]
 }
 
 @ public
@@ -828,7 +828,7 @@ fn box_inflated(Box<size 3> box, f32 amount) → Box<size 3> {
 
 @ public
 fn box_center(Box<size 3> box) → vector<f32, size 3> ∪ none {
-    if not box_valid(box) then return null
+    if ¬box_valid(box) then return null
 
     let vector<f32, size 3> center ← (box.minima + box.maxima) * 0.5
     return center
@@ -841,7 +841,7 @@ fn box_contains_box(Box<size 3> box, Box<size 3> other) → bool {
 
 @ public
 fn box_overlap(Box<size 3> a, Box<size 3> b) → vector<f32, size 3> ∪ none {
-    if not box_intersects(a, b) then return null
+    if ¬box_intersects(a, b) then return null
 
     return a.maxima.minimum(b.maxima) - a.minima.maximum(b.minima)
 }
@@ -850,14 +850,14 @@ fn box_overlap(Box<size 3> a, Box<size 3> b) → vector<f32, size 3> ∪ none {
 fn box_overlap_facts(Box<size 3> a, Box<size 3> b) → BoxOverlapFacts ∪ none {
     let vector<f32, size 3> ∪ none overlap ← box_overlap(a, b)
 
-    if overlap is none then return null
+    if overlap ⊨ none then return null
 
     return BoxOverlapFacts { overlap = overlap, x = overlap[0], y = overlap[1], z = overlap[2] }
 }
 
 @ public
 fn box_union(Box<size 3> a, Box<size 3> b) → Box<size 3> ∪ none {
-    if not box_valid(a) or not box_valid(b) then return null
+    if ¬box_valid(a) or ¬box_valid(b) then return null
 
     return Box<size 3> { minima = a.minima.minimum(b.minima), maxima = a.maxima.maximum(b.maxima) }
 }
@@ -866,21 +866,21 @@ fn box_union(Box<size 3> a, Box<size 3> b) → Box<size 3> ∪ none {
 fn box_from_min_max(vector<f32, size 3> minimum, vector<f32, size 3> maximum) → Box<size 3> ∪ none {
     let Box<size 3> bounds ← Box { minima = minimum, maxima = maximum }
 
-    if not box_valid(bounds) then return null
+    if ¬box_valid(bounds) then return null
 
     return bounds
 }
 
 @ public
 fn box_from_min_and_size(vector<f32, size 3> minimum, vector<f32, size 3> size_vector) → Box<size 3> ∪ none {
-    if size_vector[0] ≤ 0.0 or size_vector[1] ≤ 0.0 or size_vector[2] ≤ 0.0 then return null
+    if size_vector[0] ≼ 0.0 or size_vector[1] ≼ 0.0 or size_vector[2] ≼ 0.0 then return null
 
     return Box<size 3> { minima = minimum, maxima = minimum + size_vector }
 }
 
 @ public
 fn box_from_center_and_size(vector<f32, size 3> center, vector<f32, size 3> size_vector) → Box<size 3> ∪ none {
-    if size_vector[0] ≤ 0.0 or size_vector[1] ≤ 0.0 or size_vector[2] ≤ 0.0 then return null
+    if size_vector[0] ≼ 0.0 or size_vector[1] ≼ 0.0 or size_vector[2] ≼ 0.0 then return null
 
     let vector<f32, size 3> half ← size_vector * 0.5
     return Box<size 3> { minima = center - half, maxima = center + half }
@@ -888,7 +888,7 @@ fn box_from_center_and_size(vector<f32, size 3> center, vector<f32, size 3> size
 
 @ public
 fn box_size(Box<size 3> box) → vector<f32, size 3> ∪ none {
-    if not box_valid(box) then return null
+    if ¬box_valid(box) then return null
 
     return box.maxima - box.minima
 }
@@ -911,8 +911,8 @@ describe "vector carriers and arithmetic" {
     test "constructors expose exact vector lanes and arithmetic" {
         let vector<f32, size 2> point2 ← [1.0, 2.0] ↦ vector<f32, size 2>
         let vector<f32, size 4> point4 ← [1.0, 2.0, 3.0, 4.0] ↦ vector<f32, size 4>
-        assert (point2 · ([1.0, 0.0] ↦ vector<f32, size 2>)) ≡ (1.0 ∷ f32)
-        assert (point4 · ([0.0, 0.0, 0.0, 1.0] ↦ vector<f32, size 4>)) ≡ (4.0 ∷ f32)
+        assert (point2 ⋅ ([1.0, 0.0] ↦ vector<f32, size 2>)) ≡ (1.0 ∷ f32)
+        assert (point4 ⋅ ([0.0, 0.0, 0.0, 1.0] ↦ vector<f32, size 4>)) ≡ (4.0 ∷ f32)
 
         let vector<f32, size 3> a ← [1.0, 2.0, 3.0] ↦ vector<f32, size 3>
         let vector<f32, size 3> b ← [4.0, 5.0, 6.0] ↦ vector<f32, size 3>
@@ -932,7 +932,7 @@ describe "vector carriers and arithmetic" {
         assert scaled[0] ≡ (2.0 ∷ f32)
         assert scaled[1] ≡ (4.0 ∷ f32)
         assert scaled[2] ≡ (6.0 ∷ f32)
-        assert (a · b) ≡ (32.0 ∷ f32)
+        assert (a ⋅ b) ≡ (32.0 ∷ f32)
         assert crossed[0] ≡ (-3.0 ∷ f32)
         assert crossed[1] ≡ (6.0 ∷ f32)
         assert crossed[2] ≡ (-3.0 ∷ f32)
@@ -985,9 +985,9 @@ describe "matrix and transform carriers" {
         let vector<f32, size 3> scale_vector ← [2.0, 3.0, 4.0] ↦ vector<f32, size 3>
         let matrix<f32, [4, 4]> translation ← math.matrix_translation(offset)
         let matrix<f32, [4, 4]> scale ← math.matrix_scale(scale_vector)
-        let matrix<f32, [4, 4]> world ← translation · scale
+        let matrix<f32, [4, 4]> world ← translation ⋅ scale
         let vector<f32, size 3> transformed ← math.apply_point(world, [1.0, 2.0, -1.0] ↦ vector<f32, size 3>)
-        let matrix<f32, [4, 4]> transposed ← translationᵀ
+        let matrix<f32, [4, 4]> transposed ← translation⊺
         let math.Quaternion identity_rotation ← math.quaternion(0.0, 0.0, 0.0, 1.0)
         let matrix<f32, [4, 4]> composed ← math.matrix_compose(offset, identity_rotation, scale_vector)
 
@@ -1013,7 +1013,7 @@ describe "matrix and transform carriers" {
     test "matrix projection boundaries are explicit" {
         let matrix<f32, [4, 4]> identity ← math.matrix_identity()
         let matrix<f32, [4, 4]> translation ← math.matrix_translation([1.0, 2.0, 3.0] ↦ vector<f32, size 3>)
-        let matrix<f32, [4, 4]> identity_transposed ← identityᵀ
+        let matrix<f32, [4, 4]> identity_transposed ← identity⊺
         let matrix<f32, [4, 4]> ∪ none inverse_result ← math.affine_inverse(translation)
         let matrix<f32, [4, 4]> ∪ none perspective_result ← math.matrix_perspective(60.0, 1.0, 0.1, 100.0)
         let matrix<f32, [4, 4]> ∪ none invalid_perspective ← math.matrix_perspective(0.0, 1.0, 0.1, 100.0)
@@ -1021,18 +1021,18 @@ describe "matrix and transform carriers" {
         let matrix<f32, [4, 4]> ∪ none invalid_view ← math.matrix_look_at([0.0, 0.0, 0.0] ↦ vector<f32, size 3>, [0.0, 0.0, 0.0] ↦ vector<f32, size 3>, [0.0, 1.0, 0.0] ↦ vector<f32, size 3>)
 
         assert identity_transposed[[0, 0]] ≡ (1.0 ∷ f32)
-        assert inverse_result not is none
-        assert perspective_result not is none
-        assert invalid_perspective is none
-        assert view_result not is none
-        assert invalid_view is none
+        assert inverse_result ⊭ none
+        assert perspective_result ⊭ none
+        assert invalid_perspective ⊨ none
+        assert view_result ⊭ none
+        assert invalid_view ⊨ none
     }
 
     test "perspective at a wide field of view follows the built-in sine and cosine" {
         let f32 half_angle ← math.radians_from_degrees(179.0) * 0.5
         let f32 focal ← cos half_angle / sin half_angle
         let matrix<f32, [4, 4]> ∪ none wide ← math.matrix_perspective(179.0, 2.0, 0.1, 100.0)
-        assert wide not is none
+        assert wide ⊭ none
 
         assert close(wide[[1, 1]], focal)
         assert close(wide[[0, 0]], focal / 2.0)
@@ -1064,12 +1064,12 @@ describe "matrix and transform carriers" {
         assert model_translation ≡ (1.0 ∷ f32)
         assert view_zero ≡ (4.0 ∷ f32)
         assert view_last ≡ (1.0 ∷ f32)
-        assert payload.model_value(-1) is none
-        assert payload.view_projection_value(16) is none
+        assert payload.model_value(-1) ⊨ none
+        assert payload.view_projection_value(16) ⊨ none
 
         let math.TransformPayload malformed_payload ← math.TransformPayload {values = [1.0]}
-        assert malformed_payload.float_count() is none
-        assert malformed_payload.byte_count() is none
+        assert malformed_payload.float_count() ⊨ none
+        assert malformed_payload.byte_count() ⊨ none
     }
 }
 
@@ -1107,9 +1107,9 @@ describe "quaternion and euler rotation" {
         let math.Quaternion ∪ none yaw ← math.euler(0.0, near_pi, 0.0).to_quaternion()
         let math.Quaternion ∪ none negative ← math.euler(0.0, -near_pi, 0.0).to_quaternion()
         let math.Quaternion ∪ none roll ← math.euler(0.0, 0.0, near_two_pi).to_quaternion()
-        assert yaw not is none
-        assert negative not is none
-        assert roll not is none
+        assert yaw ⊭ none
+        assert negative ⊭ none
+        assert roll ⊭ none
 
         assert close(yaw.x, 0.0)
         assert close(yaw.y, sin half_pi_gap)
@@ -1135,12 +1135,12 @@ describe "quaternion and euler rotation" {
         let math.Euler ∪ none unsupported_interpolation ← unsupported.lerp(other, 0.5)
 
         assert zero.order ≡ "XYZ"
-        assert quaternion_result not is none
-        assert composed_result not is none
-        assert interpolated_result not is none
-        assert unsupported_quaternion is none
-        assert unsupported_composition is none
-        assert unsupported_interpolation is none
+        assert quaternion_result ⊭ none
+        assert composed_result ⊭ none
+        assert interpolated_result ⊭ none
+        assert unsupported_quaternion ⊨ none
+        assert unsupported_composition ⊨ none
+        assert unsupported_interpolation ⊨ none
     }
 }
 
@@ -1214,11 +1214,11 @@ describe "box, sphere, and plane volumes" {
         let math.Box<3> ∪ none invalid_bounds ← math.box_from_min_max(maximum, minimum)
         let math.Box<3> ∪ none invalid_size ← math.box_from_min_and_size(minimum, [0.0, 1.0, 1.0] ↦ vector<f32, size 3>)
 
-        assert bounds_result not is none
-        assert sized_result not is none
-        assert centered_result not is none
-        assert invalid_bounds is none
-        assert invalid_size is none
+        assert bounds_result ⊭ none
+        assert sized_result ⊭ none
+        assert centered_result ⊭ none
+        assert invalid_bounds ⊨ none
+        assert invalid_size ⊨ none
     }
 
     test "box containment and intersection preserve inclusive bounds" {
@@ -1274,9 +1274,9 @@ describe "box, sphere, and plane volumes" {
         let vector<f32, size 3> ∪ none invalid_overlap ← math.box_overlap(invalid_box, other)
 
         assert math.box_valid(invalid_box) ≡ false
-        assert invalid_measure_box is none
-        assert invalid_center is none
-        assert invalid_overlap is none
+        assert invalid_measure_box ⊨ none
+        assert invalid_center ⊨ none
+        assert invalid_overlap ⊨ none
         assert sphere.contains([2.0, 0.0, 0.0] ↦ vector<f32, size 3>)
         assert sphere.contains([3.0, 0.0, 0.0] ↦ vector<f32, size 3>) ≡ false
         assert plane.distance([0.0, 3.0, 0.0] ↦ vector<f32, size 3>) ≡ (1.0 ∷ f32)
@@ -1298,17 +1298,17 @@ describe "ray intersections and face-code facts" {
 
         assert interval.minimum ≡ (1.0 ∷ f32)
         assert point[0] ≡ (0.0 ∷ f32)
-        assert distance_result not is none
-        assert rejected_distance is none
-        assert hit_result not is none
+        assert distance_result ⊭ none
+        assert rejected_distance ⊨ none
+        assert hit_result ⊭ none
         assert hit.distance ≡ (2.0 ∷ f32)
         assert hit.point[0] ≡ (0.0 ∷ f32)
         assert hit.normal[0] ≡ (-1.0 ∷ f32)
-        assert hit.hit_face_code() not is none
-        assert hit.hit_face_offset_x() not is none
-        assert hit.hit_face_offset_y() not is none
-        assert hit.hit_face_offset_z() not is none
-        assert hit.hit_face_facts() not is none
+        assert hit.hit_face_code() ⊭ none
+        assert hit.hit_face_offset_x() ⊭ none
+        assert hit.hit_face_offset_y() ⊭ none
+        assert hit.hit_face_offset_z() ⊭ none
+        assert hit.hit_face_facts() ⊭ none
         assert facts.code ≡ 1
         assert facts.axis_code ≡ 1
         assert facts.opposite_code ≡ 2
@@ -1332,14 +1332,14 @@ describe "ray intersections and face-code facts" {
         assert math.face_code_valid(1)
         assert math.face_code_valid(6)
         assert math.face_code_valid(0) ≡ false
-        assert math.face_code_axis_code(code) not is none
-        assert math.face_code_opposite(code) not is none
-        assert math.face_code_x_offset(code) not is none
-        assert math.face_code_y_offset(code) not is none
-        assert math.face_code_z_offset(code) not is none
-        assert math.face_code_normal(code) not is none
-        assert math.face_code_color(code) not is none
-        assert math.face_code_facts(code) not is none
+        assert math.face_code_axis_code(code) ⊭ none
+        assert math.face_code_opposite(code) ⊭ none
+        assert math.face_code_x_offset(code) ⊭ none
+        assert math.face_code_y_offset(code) ⊭ none
+        assert math.face_code_z_offset(code) ⊭ none
+        assert math.face_code_normal(code) ⊭ none
+        assert math.face_code_color(code) ⊭ none
+        assert math.face_code_facts(code) ⊭ none
         assert axis ≡ 3
         assert opposite ≡ 5
         assert x_offset ≡ 0
@@ -1349,7 +1349,7 @@ describe "ray intersections and face-code facts" {
         assert color.b ≡ (1.0 ∷ f32)
         assert facts.code ≡ 6
         assert facts.opposite_code ≡ 5
-        assert invalid_normal is none
-        assert invalid_facts is none
+        assert invalid_normal ⊨ none
+        assert invalid_facts ⊨ none
     }
 }

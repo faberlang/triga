@@ -27,27 +27,27 @@ class UnlitMaterial {
     }
 
     fn color_r() → f32 ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         return self.color.r
     }
 
     fn color_g() → f32 ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         return self.color.g
     }
 
     fn color_b() → f32 ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         return self.color.b
     }
 
     fn alpha() → f32 ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         return self.base.opacity
     }
 
     fn pipeline_facts() → base.MaterialPipelineFacts ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         return self.base.pipeline_facts()
     }
 }
@@ -55,10 +55,10 @@ class UnlitMaterial {
 @ public
 fn basic_material(string name, ref math.Color color) → UnlitMaterial ∪ none {
     let base.Material base_material ← base.material_from_name(name)
-    if not base_material.valid() then return null
+    if ¬base_material.valid() then return null
     # The accessors return null for an invalid color, so refuse it here rather
     # than build a material whose accessors all return null.
-    if not color.valid() then return null
+    if ¬color.valid() then return null
     return UnlitMaterial {base = base_material, color = color}
 }
 
@@ -75,9 +75,9 @@ test "basic material construction exposes color alpha and pipeline facts" {
     let math.Color color ← math.Color {r = 0.2, g = 0.4, b = 0.8}
     let basic.UnlitMaterial ∪ none result ← basic.basic_material("basic", color)
 
-    assert result not is none
-    if result not is none {
-        let basic.UnlitMaterial material ← basic.UnlitMaterial {base = result!.base, color = result!.color}
+    assert result ⊭ none
+    if result ⊭ none {
+        let basic.UnlitMaterial material ← basic.UnlitMaterial {base = result!base, color = result!color}
         let base.MaterialPipelineFacts ∪ none facts_result ← material.pipeline_facts()
 
         assert material.valid()
@@ -85,14 +85,14 @@ test "basic material construction exposes color alpha and pipeline facts" {
         assert (material.color_g() coalesce -1.0) ≡ (0.4 ∷ f32)
         assert (material.color_b() coalesce -1.0) ≡ (0.8 ∷ f32)
         assert (material.alpha() coalesce -1.0) ≡ (1.0 ∷ f32)
-        assert facts_result not is none
-        if facts_result not is none {
-            assert facts_result!.side_code ≡ 0
-            assert facts_result!.depth_test_enabled
-            assert facts_result!.depth_write_enabled
-            assert facts_result!.transparent ≡ false
-            assert facts_result!.alpha ≡ (1.0 ∷ f32)
-            assert facts_result!.alpha_test ≡ (0.0 ∷ f32)
+        assert facts_result ⊭ none
+        if facts_result ⊭ none {
+            assert facts_result!side_code ≡ 0
+            assert facts_result!depth_test_enabled
+            assert facts_result!depth_write_enabled
+            assert facts_result!transparent ≡ false
+            assert facts_result!alpha ≡ (1.0 ∷ f32)
+            assert facts_result!alpha_test ≡ (0.0 ∷ f32)
         }
     }
 }
@@ -107,14 +107,14 @@ test "basic material preserves a custom base policy" {
     assert (material.color_g() coalesce -1.0) ≡ (0.5 ∷ f32)
     assert (material.color_b() coalesce -1.0) ≡ (0.0 ∷ f32)
     assert (material.alpha() coalesce -1.0) ≡ (0.6 ∷ f32)
-    assert facts_result not is none
-    if facts_result not is none {
-        assert facts_result!.side_code ≡ 2
-        assert facts_result!.depth_test_enabled ≡ false
-        assert facts_result!.depth_write_enabled ≡ false
-        assert facts_result!.transparent
-        assert facts_result!.alpha ≡ (0.6 ∷ f32)
-        assert facts_result!.alpha_test ≡ (0.5 ∷ f32)
+    assert facts_result ⊭ none
+    if facts_result ⊭ none {
+        assert facts_result!side_code ≡ 2
+        assert facts_result!depth_test_enabled ≡ false
+        assert facts_result!depth_write_enabled ≡ false
+        assert facts_result!transparent
+        assert facts_result!alpha ≡ (0.6 ∷ f32)
+        assert facts_result!alpha_test ≡ (0.5 ∷ f32)
     }
 }
 
@@ -125,12 +125,12 @@ test "basic material rejects invalid names and colors" {
     let basic.UnlitMaterial ∪ none invalid_name_result ← basic.basic_material("", valid_color)
     let basic.UnlitMaterial invalid ← basic.UnlitMaterial {base = base.material_from_name("invalid"), color = invalid_color}
 
-    assert invalid_color_result is none
-    assert invalid_name_result is none
+    assert invalid_color_result ⊨ none
+    assert invalid_name_result ⊨ none
     assert invalid.valid() ≡ false
-    assert invalid.color_r() is none
-    assert invalid.color_g() is none
-    assert invalid.color_b() is none
-    assert invalid.alpha() is none
-    assert invalid.pipeline_facts() is none
+    assert invalid.color_r() ⊨ none
+    assert invalid.color_g() ⊨ none
+    assert invalid.color_b() ⊨ none
+    assert invalid.alpha() ⊨ none
+    assert invalid.pipeline_facts() ⊨ none
 }

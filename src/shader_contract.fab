@@ -193,19 +193,23 @@ import from "triga:shader_contract" let contract
 
 describe "default pipeline facts" {
     test "the position input is float32x3 at location 0 with a 12-byte stride" {
-        assert contract.vertex_layout_matches(0, 0, "position", 0, contract.DEFAULT_POSITION_FORMAT_CODE, contract.DEFAULT_POSITION_OFFSET_BYTES, contract.DEFAULT_POSITION_STRIDE_BYTES, contract.DEFAULT_STEP_MODE_VERTEX, 1)
+        assert contract.vertex_layout_matches(0, 0, "position", 0, 3, 0, 12, 1, 1)
+        assert contract.DEFAULT_STEP_MODE_VERTEX ≡ 1
+        assert contract.DEFAULT_POSITION_OFFSET_BYTES ≡ 0
         assert contract.DEFAULT_POSITION_FORMAT_CODE ≡ 3
         assert contract.DEFAULT_POSITION_STRIDE_BYTES ≡ 12
     }
 
     test "the color varying and the fragment output are float32x4" {
         assert contract.varying_matches("color", 0, 4, 1, 2)
-        assert contract.fragment_output_matches(contract.DEFAULT_FRAGMENT_OUTPUT_LOCATION, contract.DEFAULT_FRAGMENT_OUTPUT_FORMAT_CODE, 2)
+        assert contract.fragment_output_matches(0, 4, 2)
+        assert contract.DEFAULT_FRAGMENT_OUTPUT_LOCATION ≡ 0
         assert contract.DEFAULT_FRAGMENT_OUTPUT_FORMAT_CODE ≡ 4
     }
 
     test "the pipeline is bgra8unorm, depth less with writes, triangle-list, 36 vertices" {
-        assert contract.pipeline_matches(contract.DEFAULT_COLOR_TARGET_FORMAT_CODE, contract.DEFAULT_DEPTH_COMPARE_CODE, contract.DEFAULT_DEPTH_WRITE_ENABLED_CODE, contract.DEFAULT_PRIMITIVE_TOPOLOGY_CODE, contract.DEFAULT_VERTEX_COUNT)
+        assert contract.pipeline_matches(1, 1, 1, 1, 36)
+        assert contract.DEFAULT_DEPTH_WRITE_ENABLED_CODE ≡ 1
         assert contract.DEFAULT_COLOR_TARGET_FORMAT_CODE ≡ 1
         assert contract.DEFAULT_DEPTH_COMPARE_CODE ≡ 1
         assert contract.DEFAULT_PRIMITIVE_TOPOLOGY_CODE ≡ 1
@@ -213,7 +217,12 @@ describe "default pipeline facts" {
     }
 
     test "the transform is a read-only 32-float storage buffer at group 0 binding 0" {
-        assert contract.resource_binding_matches(contract.DEFAULT_TRANSFORM_GROUP, contract.DEFAULT_TRANSFORM_BINDING, contract.DEFAULT_TRANSFORM_KIND_CODE, contract.DEFAULT_TRANSFORM_ROLE_CODE, contract.DEFAULT_TRANSFORM_ACCESS_CODE, contract.DEFAULT_TRANSFORM_ELEMENT_COUNT, contract.DEFAULT_TRANSFORM_LAYOUT_CODE, "transform", 3)
+        assert contract.resource_binding_matches(0, 0, 1, 1, 1, 32, 1, "transform", 3)
+        assert contract.DEFAULT_TRANSFORM_LAYOUT_CODE ≡ 1
+        assert contract.DEFAULT_TRANSFORM_ROLE_CODE ≡ 1
+        assert contract.DEFAULT_TRANSFORM_KIND_CODE ≡ 1
+        assert contract.DEFAULT_TRANSFORM_BINDING ≡ 0
+        assert contract.DEFAULT_TRANSFORM_GROUP ≡ 0
         assert contract.DEFAULT_TRANSFORM_ELEMENT_COUNT ≡ 32
         assert contract.DEFAULT_TRANSFORM_ACCESS_CODE ≡ 1
     }

@@ -46,14 +46,14 @@ test "Phong material preserves lit carrier fields and base pipeline facts" {
     assert material.specular.g ≡ (0.8 ∷ f32)
     assert material.specular.b ≡ (0.6 ∷ f32)
     assert material.shininess ≡ (60.0 ∷ f32)
-    assert facts_result not is none
-    if facts_result not is none {
-        assert facts_result!.side_code ≡ 1
-        assert facts_result!.depth_test_enabled
-        assert facts_result!.depth_write_enabled ≡ false
-        assert facts_result!.transparent
-        assert facts_result!.alpha ≡ (0.75 ∷ f32)
-        assert facts_result!.alpha_test ≡ (0.2 ∷ f32)
+    assert facts_result ⊭ none
+    if facts_result ⊭ none {
+        assert facts_result!side_code ≡ 1
+        assert facts_result!depth_test_enabled
+        assert facts_result!depth_write_enabled ≡ false
+        assert facts_result!transparent
+        assert facts_result!alpha ≡ (0.75 ∷ f32)
+        assert facts_result!alpha_test ≡ (0.2 ∷ f32)
     }
 }
 
@@ -62,7 +62,7 @@ test "Phong defaults remain explicit carrier values" {
 
     assert material.shininess ≡ (30.0 ∷ f32)
     assert material.base.valid()
-    assert material.base.pipeline_facts() not is none
+    assert material.base.pipeline_facts() ⊭ none
 }
 
 test "Phong carrier exposes invalid base facts as unsupported" {
@@ -70,7 +70,7 @@ test "Phong carrier exposes invalid base facts as unsupported" {
     let lit.PhongMaterial material ← lit.PhongMaterial {base = invalid_base, color = math.Color {r = 1.0, g = 1.0, b = 1.0}, specular = math.Color {r = 0.0, g = 0.0, b = 0.0}}
 
     assert material.base.valid() ≡ false
-    assert material.base.pipeline_facts() is none
+    assert material.base.pipeline_facts() ⊨ none
     assert material.shininess ≡ (30.0 ∷ f32)
 }
 

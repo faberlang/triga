@@ -50,14 +50,14 @@ test "standard material preserves PBR carrier fields and pipeline facts" {
     assert material.emissive.g ≡ (0.1 ∷ f32)
     assert material.emissive.b ≡ (0.15 ∷ f32)
     assert material.emissive_intensity ≡ (1.5 ∷ f32)
-    assert facts_result not is none
-    if facts_result not is none {
-        assert facts_result!.side_code ≡ 2
-        assert facts_result!.depth_test_enabled ≡ false
-        assert facts_result!.depth_write_enabled
-        assert facts_result!.transparent
-        assert facts_result!.alpha ≡ (0.65 ∷ f32)
-        assert facts_result!.alpha_test ≡ (0.3 ∷ f32)
+    assert facts_result ⊭ none
+    if facts_result ⊭ none {
+        assert facts_result!side_code ≡ 2
+        assert facts_result!depth_test_enabled ≡ false
+        assert facts_result!depth_write_enabled
+        assert facts_result!transparent
+        assert facts_result!alpha ≡ (0.65 ∷ f32)
+        assert facts_result!alpha_test ≡ (0.3 ∷ f32)
     }
 }
 
@@ -68,7 +68,7 @@ test "standard defaults remain explicit carrier values" {
     assert material.metalness ≡ (0.0 ∷ f32)
     assert material.emissive_intensity ≡ (0.0 ∷ f32)
     assert material.base.valid()
-    assert material.base.pipeline_facts() not is none
+    assert material.base.pipeline_facts() ⊭ none
 }
 
 test "standard carrier exposes invalid base facts as unsupported" {
@@ -76,7 +76,7 @@ test "standard carrier exposes invalid base facts as unsupported" {
     let standard.StandardMaterial material ← standard.StandardMaterial {base = invalid_base, color = math.Color {r = 1.0, g = 1.0, b = 1.0}, emissive = math.Color {r = 0.0, g = 0.0, b = 0.0}}
 
     assert material.base.valid() ≡ false
-    assert material.base.pipeline_facts() is none
+    assert material.base.pipeline_facts() ⊨ none
     assert material.roughness ≡ (1.0 ∷ f32)
     assert material.metalness ≡ (0.0 ∷ f32)
     assert material.emissive_intensity ≡ (0.0 ∷ f32)

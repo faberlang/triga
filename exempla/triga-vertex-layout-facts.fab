@@ -9,10 +9,10 @@ locale = "en"
 +++ faber
 # A plane carries three attributes: position, normal and uv. Each one has a
 # shader location, a format, an offset and a stride. A host builds its vertex
-# buffer layout from these facts; `geometry_vertex_layout_matches` is the
-# `vertex_layout` shader-contract role, so the compiler records each assert
-# below as a layout fact.
+# buffer layout from these facts. Use literal stage roles for reflection and
+# verify the actual runtime layout against the same values.
 
+import from "triga:shader_contract" let contract
 import from "triga:geometry/data"
 
 import from "triga:geometry/attribute"
@@ -23,12 +23,15 @@ import from "triga:primitives/basic"
 
 main {
     let data.Geometry ∪ none plane ← basic.plane(2.0, 2.0)
-    assert plane not is none panic "a 2 × 2 plane is valid"
+    assert plane ⊭ none panic "a 2 × 2 plane is valid"
 
     # Formats: 3 = float32x3, 2 = float32x2. Step mode 1 = per vertex.
-    assert data.geometry_vertex_layout_matches(plane, 0, "position", 0, 3, 0, 12, 1) panic "position: location 0, float32x3, 12-byte stride"
-    assert data.geometry_vertex_layout_matches(plane, 1, "normal", 1, 3, 0, 12, 1) panic "normal: location 1, float32x3, 12-byte stride"
-    assert data.geometry_vertex_layout_matches(plane, 2, "uv", 2, 2, 0, 8, 1) panic "uv: location 2, float32x2, 8-byte stride"
+    assert contract.vertex_layout_matches(0, 0, "position", 0, 3, 0, 12, 1, 1)
+    assert plane.vertex_layout_matches(0, "position", 0, 3, 0, 12, 1) panic "position: location 0, float32x3, 12-byte stride"
+    assert contract.vertex_layout_matches(0, 1, "normal", 1, 3, 0, 12, 1, 4)
+    assert plane.vertex_layout_matches(1, "normal", 1, 3, 0, 12, 1) panic "normal: location 1, float32x3, 12-byte stride"
+    assert contract.vertex_layout_matches(0, 2, "uv", 2, 2, 0, 8, 1, 4)
+    assert plane.vertex_layout_matches(2, "uv", 2, 2, 0, 8, 1) panic "uv: location 2, float32x2, 8-byte stride"
     print plane.attributes.length()
 
     # A second attribute at location 0 makes the geometry invalid.

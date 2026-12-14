@@ -29,7 +29,7 @@ fn lit_vertex(vector<f32, size 3> position, vector<f32, size 3> normal, vector<f
 @ Fragment
 fn lambert_fragment(vector<f32, size 3> normal, vector<f32, size 3> color) → vector<f32, size 4> {
     let vector<f32, size 3> light ← [0.0, 0.0, 1.0] ↦ vector<f32, size 3>
-    let f32 diffuse ← (normal · light).maximum(0.0)
+    let f32 diffuse ← (normal ⋅ light).maximum(0.0)
     let f32 lighting ← 0.2 + 0.8 * diffuse
     return [color[0] * lighting, color[1] * lighting, color[2] * lighting, 1.0] ↦ vector<f32, size 4>
 }

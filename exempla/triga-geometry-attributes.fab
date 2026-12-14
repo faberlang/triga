@@ -25,9 +25,9 @@ main {
 
     # ColoredQuadMesh accumulation
     let data.ColoredQuadMesh ∪ none first_quad ← data.colored_quad_mesh_append(empty, empty, empty, [0.0, 0.0, 0.0] ↦ vector<f32, size 3>, [1.0, 0.0, 0.0] ↦ vector<f32, size 3>, [1.0, 1.0, 0.0] ↦ vector<f32, size 3>, [0.0, 1.0, 0.0] ↦ vector<f32, size 3>, math.Color {r = 0.2, g = 0.4, b = 0.6})
-    assert first_quad not is none
+    assert first_quad ⊭ none
     let data.ColoredQuadMesh ∪ none two_quads ← data.colored_quad_mesh_append(first_quad.positions, first_quad.colors, first_quad.indices, [2.0, 0.0, 0.0] ↦ vector<f32, size 3>, [3.0, 0.0, 0.0] ↦ vector<f32, size 3>, [3.0, 1.0, 0.0] ↦ vector<f32, size 3>, [2.0, 1.0, 0.0] ↦ vector<f32, size 3>, math.Color {r = 0.7, g = 0.8, b = 0.9})
-    assert two_quads not is none
+    assert two_quads ⊭ none
     print two_quads.indices
 
     # Split groups
@@ -41,7 +41,7 @@ main {
 
     # Wire box (line geometry)
     let data.Geometry ∪ none box_wire ← basic.box_wire(2.0, 4.0, 6.0)
-    assert box_wire not is none
+    assert box_wire ⊭ none
     print box_wire.topology_code()
 }
 
