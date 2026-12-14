@@ -3,6 +3,9 @@
 Instructional demos for `triga:*` modules. Each file is a small, runnable
 Faber program whose imports point directly at the public leaf modules.
 
+For a complete offline render, see [Cornell box](cornell.md). The same Faber
+program can render on a CPU or a Metal device.
+
 ## Learning path
 
 Read these in order when learning how a Faber source library grows from plain

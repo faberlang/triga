@@ -1,0 +1,120 @@
++++ toml
+locale = "en"
+
++++ faber
+import from "norma:console"
+import from "norma:time"
+import from "triga:transport"
+
+# The room is open toward +Z. Wall thickness lies outside the 2 m interior.
+fn room() → list<transport.DiffuseBox> {
+    let vf32[3] white ↤ [0.73, 0.72, 0.69]
+    return [
+        transport.DiffuseBox {center ↤ [0.0, -0.01, 0.0],
+            half_extent ↤ [1.0, 0.01, 1.0], yaw ← 0.0, albedo ← white},
+        transport.DiffuseBox {center ↤ [0.0, 2.01, 0.0],
+            half_extent ↤ [1.0, 0.01, 1.0], yaw ← 0.0, albedo ↤ [0.74, 0.74, 0.74]},
+        transport.DiffuseBox {center ↤ [0.0, 1.0, -1.01],
+            half_extent ↤ [1.0, 1.0, 0.01], yaw ← 0.0, albedo ← white},
+        transport.DiffuseBox {center ↤ [-1.01, 1.0, 0.0],
+            half_extent ↤ [0.01, 1.0, 1.0], yaw ← 0.0, albedo ↤ [0.64, 0.054, 0.038]},
+        transport.DiffuseBox {center ↤ [1.01, 1.0, 0.0],
+            half_extent ↤ [0.01, 1.0, 1.0], yaw ← 0.0, albedo ↤ [0.077, 0.45, 0.095]},
+        transport.DiffuseBox {center ↤ [-0.35, 0.30, 0.34],
+            half_extent ↤ [0.30, 0.30, 0.30], yaw ← 0.31415927, albedo ← white},
+        transport.DiffuseBox {center ↤ [0.34, 0.60, -0.32],
+            half_extent ↤ [0.30, 0.60, 0.30], yaw ← -0.26179939, albedo ← white}
+    ]
+}
+
+# Soft highlight compression followed by a square-root display curve.
+fn display(f32 intensity) → u8 {
+    let f32 mapped ← (1.5 * intensity) / (intensity + 0.64)
+    let f32 clipped ← mapped.minimum(1.0)
+    return (255.0 * (√ clipped) + 0.5) ↦ u8 via floor ⊥ 0
+}
+
+fn output<size N>(tf32[N, N] r, tf32[N, N] g, tf32[N, N] b, int samples, bool hdr) {
+    let f32 scale ← 1.0 / (samples ↦ f32)
+    do {
+        if hdr {
+            console.write_partial("PF\n§ §\n-1.0\n"(N, N))
+        } else {
+            console.write_partial("P6\n§ §\n255\n"(N, N))
+        }
+        for exclusive N let i {
+            let int y ← when hdr then N - 1 - i else i
+            mut list<f32> linear ← empty
+            mut list<u8> rgb ← empty
+            for exclusive N let x {
+                let f32 red ← r[[y, x]] * scale
+                let f32 green ← g[[y, x]] * scale
+                let f32 blue ← b[[y, x]] * scale
+                assert red.finite() and green.finite() and blue.finite()
+                assert red ≽ 0.0 and green ≽ 0.0 and blue ≽ 0.0
+                if hdr {
+                    linear.append(red)
+                    linear.append(green)
+                    linear.append(blue)
+                } else {
+                    rgb.append(display(red))
+                    rgb.append(display(green))
+                    rgb.append(display(blue))
+                }
+            }
+            if hdr {
+                console.write_bytes(linear ↦ list<b8> via le)
+            } else {
+                console.write_bytes(rgb ↦ list<b8>)
+            }
+        }
+    } catch err {
+        panic "failed to write image"
+    }
+}
+
+main args args {
+    mut int width ← 256
+    mut int spp ← 32
+    mut int depth ← 6
+    if args.length() ≻ 0 then width ↤ args[0] ⊥ 0
+    if args.length() ≻ 1 then spp ↤ args[1] ⊥ 0
+    if args.length() ≻ 2 then depth ↤ args[2] ⊥ 0
+    if args.length() ≻ 4 or (args.length() ≻ 3 and args[3] ≢ "pfm" and args[3] ≢ "ppm") {
+        panic "usage: cornell [width] [samples] [depth] [ppm|pfm]"
+    }
+    assert width ≻ 0 and width ≼ 4096 panic "width must be 1..4096"
+    assert spp ≻ 0 and spp ≼ 65536 panic "samples must be 1..65536"
+    assert depth ≻ 0 and depth ≼ 32 panic "depth must be 1..32"
+    let bool hdr ← args.length() ≻ 3 and args[3] ≡ "pfm"
+    let size N ← width
+    let _ shot ← transport.AreaShot {
+        eye ↤ [0.0, 1.0, 3.96], tan_half_fov ← 0.35,
+        lamp ↤ [0.0, 1.995, 0.0], span ↤ [0.53, 0.47], emission ↤ [16.0, 15.5, 14.5]
+    }
+    let _ objects ← room()
+    let size B ← objects.length()
+    do {
+        mut tf32[B, 11] boxes ← tf32[B, 11] {}
+        transport.pack_boxes(objects, mut boxes)
+        let _ setup ← shot.pack()
+        mut tf32[N, N] r ← tf32[N, N] {}
+        mut tf32[N, N] g ← tf32[N, N] {}
+        mut tf32[N, N] b ← tf32[N, N] {}
+        let int start ← time.monotonic()
+        do device {
+            for exclusive spp step 8 let first {
+                let _ count ← ((spp ↦ i32) - (first ↦ i32)).minimum(8)
+                transport.integrate(boxes, mut r, mut g, mut b, setup, first ↦ i32, count ↦ i32, depth ↦ i32)
+            }
+        } catch err {
+            panic err
+        }
+        let f32 center ← r[[width / 2, width / 2]]
+        assert center.finite()
+        console.err ⇇ "§ px, § spp, § bounces, transport § ns\n"(width, spp, depth, time.monotonic() - start)
+        output(r, g, b, spp, hdr)
+    } catch err {
+        panic err
+    }
+}
