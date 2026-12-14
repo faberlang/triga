@@ -156,6 +156,11 @@ if ! "$ROOT/scripta/check-bvh" cpu; then
   status=1
 fi
 
+if ! "$ROOT/scripta/check-relight" cpu; then
+  echo "check: light group relighting failed"
+  status=1
+fi
+
 if ! "$ROOT/scripta/check-cornell" cpu; then
   echo "check: Cornell transport failed"
   status=1

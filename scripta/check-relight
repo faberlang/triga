@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Reuse the cache with no geometry, then compare with colored transport.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+compiler="${FABER_BIN:-faber}"
+device="${1:-cpu}"
+out="$(mktemp -d "${TMPDIR:-/tmp}/triga-relight.XXXXXXXX")"
+echo "Light group outputs in $out"
+run_scene() {
+    "$compiler" run --library-home "$root/.." --device "$device" "$root/exempla/cornell.fab" -- "$@"
+}
+run_scene 64 8 5 groups > "$out/knot.lg"
+run_scene mix 64 "$out/knot.lg" pfm 22 6 1.5 1 8 26 > "$out/mix.pfm"
+run_scene 64 8 5 pfm pair > "$out/pair.pfm"
+"$compiler" run --library-home "$root/.." "$root/scripta/compare-cornell.fab" -- 64 "$out/pair.pfm" "$out/mix.pfm" --pair

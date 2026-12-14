@@ -36,14 +36,32 @@ fn check_room(ref list<f32> pixels, int n) → void {
     assert at_pixel(pixels, n, 300, 790, 0) ≻ 0.0 panic "no indirect light on short block"
 }
 
+# The projected centers see only their own emitter. This also checks that
+# the unlit panel absorbs paths rather than revealing the ceiling behind it.
+fn check_pair(ref list<f32> pixels, int n) {
+    let list<f32> left ← [22.0, 6.0, 1.5]
+    let list<f32> right ← [1.0, 8.0, 26.0]
+    for exclusive 3 let c {
+        assert at_pixel(pixels, n, 263, 94, c) ≡ left[c] panic "wrong front lamp"
+        assert at_pixel(pixels, n, 687, 178, c) ≡ right[c] panic "wrong rear lamp"
+    }
+    assert at_pixel(pixels, n, 500, 350, 0) ≻ 0.0 panic "unlit scene"
+}
+
 main args args {
-    assert args.length() ≡ 3 or args.length() ≡ 4 panic "expected width, CPU.pfm, Metal.pfm and optional direct.pfm"
+    assert args.length() ≡ 3 or args.length() ≡ 4 panic "expected width, CPU.pfm, Metal.pfm and optional direct.pfm or --pair"
     let int n ↤ args[0] ⊥ 0
     assert n ≽ 64 and n ≼ 4096
     let _ a ← load(args[1], n)
     let _ b ← load(args[2], n)
-    check_room(a, n)
-    check_room(b, n)
+    let bool pair ← args.length() ≡ 4 and args[3] ≡ "--pair"
+    if pair {
+        check_pair(a, n)
+        check_pair(b, n)
+    } else {
+        check_room(a, n)
+        check_room(b, n)
+    }
     mut f64 sum_abs ← 0.0
     mut f64 sum_squared ← 0.0
     mut f64 energy ← 0.0
@@ -62,7 +80,8 @@ main args args {
     console.out ⇇ "RGB values §, MAE §, RMSE §, relative L2 §, max §\n"(a.length(), sum_abs / count,
         √ (sum_squared / count), relative, peak)
     assert relative ≺ 0.005 panic "relative L2 error exceeds tolerance"
-    if args.length() ≡ 4 {
+    if pair then assert relative ≺ 0.00001 panic "light group reconstruction differs from colored transport"
+    if args.length() ≡ 4 and ¬ pair {
         let _ direct ← load(args[3], n)
         assert at_pixel(direct, n, 300, 790, 0) ≡ 0.0 ∷ f32 panic "direct light reached a back-facing surface"
         assert at_pixel(direct, n, 500, 140, 0) ≻ 15.0
