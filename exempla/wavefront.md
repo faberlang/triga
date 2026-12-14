@@ -1,6 +1,6 @@
 # Triangle BVH and wavefront rendering
 
-The [Cornell example](cornell.fab) has two triangle modes. Omit the last
+The [Cornell example](cornell.fab) supports triangle scenes. Omit the last
 argument for the original analytic box tracer. CPU and Metal use the
 same Faber source and absolute sample IDs.
 
@@ -22,6 +22,58 @@ format and optional triangle mode. The timer for a triangle run includes
 geometry generation, host tree construction, tracing and transfer to the
 two-dimensional film. It excludes encoding. The default renderer starts
 its timer after box packing. Both include first-use device work.
+
+## Relight the trefoil
+
+Use the same program to cache the response to two ceiling panels. Then mix
+the front-left and rear-right lights with six nonnegative linear RGB values.
+The following example uses Metal. Substitute `cpu` on machines without it.
+
+```sh
+faber run --library-home .. --device metal exempla/cornell.fab -- 192 48 6 groups > trefoil.lg
+faber run --library-home .. --device metal exempla/cornell.fab -- mix 192 trefoil.lg ppm 22 6 1.5 1 8 26 > warm.ppm
+faber run --library-home .. --device metal exempla/cornell.fab -- mix 192 trefoil.lg ppm 0.5 10 18 25 4 1 > cool.ppm
+faber run --library-home .. --device metal exempla/cornell.fab -- mix 192 trefoil.lg pfm 0 0 0 23 21 19 > rear.pfm
+```
+
+The price is **two full passes**. At 48 samples per lamp this traces 96
+camera paths per pixel. Both passes reuse absolute sample IDs so the noise
+is correlated. Each pass builds the tree with the other panel represented
+by two black triangles. Both disjoint panels face down in the same plane.
+The active panel uses the tracer's analytic emitter and direct-light
+sampler. The inactive panel absorbs light, including primary and indirect
+hits. Each group includes direct emission, visibility and diffuse bounces.
+
+The integrator is linear in emission, with independent RGB channels.
+For each channel, multiply the two unit responses by the corresponding
+emissions, add, then apply the display curve once. The mix kernel uses one
+lane per pixel and two explicit terms per channel. Changing the geometry,
+camera, materials, lamp size or lamp position needs a new cache. Increasing
+one lamp also amplifies the noise in its group.
+
+The file starts with ASCII `TRIGA-LG1\nW H\n` (decimal square dimensions),
+then little-endian float32 values in top-down `[H, W, 2, 3]` order. Each
+pixel holds left RGB then right RGB, already divided by samples per lamp.
+The cache costs 24 bytes per pixel, or 13.5 MiB at 768 square. The three
+mix output planes add 6.75 MiB. These counts exclude host file buffers,
+runtime allocations and tracing scratch. The groups timer includes writing
+the cache. The mix timer starts after input conversion and measures one
+dispatch through a read of each output plane, excluding image encoding.
+
+To check the result, run a fresh two-pass render with the warm preset's
+emission applied during transport. It accumulates both passes into the
+same film and reads no cache.
+
+```sh
+faber run --library-home .. --device metal exempla/cornell.fab -- 192 48 6 pfm pair > reference.pfm
+faber run --library-home .. --device metal exempla/cornell.fab -- mix 192 trefoil.lg pfm 22 6 1.5 1 8 26 > mixed.pfm
+faber run --library-home .. scripta/compare-cornell.fab -- 192 reference.pfm mixed.pfm --pair
+./scripta/check-relight cpu
+./scripta/check-relight metal
+```
+
+The checks compare linear RGB before display and verify each lamp center.
+Matched samples isolate recomposition error. They do not test convergence.
 
 ## Build and query
 

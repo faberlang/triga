@@ -4,6 +4,7 @@ locale = "en"
 +++ faber
 import from "norma:console"
 import from "norma:time"
+import from "norma:fs"
 import from "triga:transport"
 import from "triga:bvh"
 import from "triga:wavefront"
@@ -138,15 +139,176 @@ fn output<size N>(tf32[N, N] r, tf32[N, N] g, tf32[N, N] b, int samples, bool hd
     }
 }
 
-main args args {
+# Scene order is room boxes, optional sculpture, then any absorbing panel.
+fn trace<size R>(ref list<bvh.Triangle> faces, ref list<transport.DiffuseBox> objects,
+    int sculpture_end, tf32[12] setup, int width, int spp, int depth,
+    mut tf32[R] fr, mut tf32[R] fg, mut tf32[R] fb) → void ⇥ string {
+    let int box_faces ← objects.length() * 12
+    let size T ← faces.length()
+    let int node_count ← 2 * faces.length() - 1
+    let size M ← node_count
+    mut tf32[T, 9] triangles ← tf32[T, 9] {}
+    mut tf32[M, 6] bounds ← tf32[M, 6] {}
+    mut ti32[M] primitive ← ti32[M] {}
+    mut ti32[M] escape ← ti32[M] {}
+    mut tf32[T, 3] colors ← tf32[T, 3] {}
+    bvh.pack(faces, mut triangles, mut bounds, mut primitive, mut escape)
+    for exclusive T, exclusive 3 let i, j {
+        if i ≺ box_faces {
+            colors[[i, j]] ← objects[i / 12].albedo[j]
+        } elif i ≺ sculpture_end {
+            colors[[i, j]] ← 0.82
+        }
+    }
+    transport.render_triangles(triangles, bounds, primitive, escape, colors, setup, width, 0, spp, depth,
+        mut fr, mut fg, mut fb)
+}
+
+# The two ceiling panels are disjoint, coplanar black absorbers. The active
+# panel is analytic in scatter. The inactive one must still stop paths.
+fn panel(bool left, bool unit) → transport.AreaShot {
+    mut vf32[3] center ↤ [-0.58, 1.995, 0.46]
+    mut vf32[3] power ↤ [22.0, 6.0, 1.5]
+    if ¬ left {
+        center ↤ [0.58, 1.995, -0.46]
+        power ↤ [1.0, 8.0, 26.0]
+    }
+    if unit then power ↤ [1.0, 1.0, 1.0]
+    return transport.AreaShot {eye ↤ [0.0, 1.0, 3.96], tan_half_fov ← 0.35,
+        lamp ← center, span ↤ [0.36, 0.46], emission ← power}
+}
+
+fn black_panel(ref transport.AreaShot shot, mut list<bvh.Triangle> faces) {
+    let vf32[3] u ↤ [shot.span[0] * 0.5, 0.0, 0.0]
+    let vf32[3] v ↤ [0.0, 0.0, shot.span[1] * 0.5]
+    let _ a ← shot.lamp - u - v
+    let _ c ← shot.lamp + u + v
+    faces.append(bvh.Triangle {a ← a, b ← shot.lamp + u - v, c ← c})
+    faces.append(bvh.Triangle {a ← a, b ← c, c ← shot.lamp - u + v})
+}
+
+# With unit emission, save each path average independently. The reference
+# instead applies colored emission inside transport and adds to one film.
+fn pair<size N>(ref list<transport.DiffuseBox> objects, int spp, int depth, bool save,
+    mut tf32[N, N] r, mut tf32[N, N] g, mut tf32[N, N] b) → void ⇥ string {
+    let int pixels ← N * N
+    let size R ← pixels
+    mut tf32[R] fr ← tf32[R] {}
+    mut tf32[R] fg ← tf32[R] {}
+    mut tf32[R] fb ← tf32[R] {}
+    let _ detail ← sculpture()
+    for exclusive 2 let light {
+        let _ shot ← panel(light ≡ 0, save)
+        let _ setup ← shot.pack()
+        let _ inactive ← panel(light ≢ 0, true)
+        mut _ faces ← wavefront.triangulate(objects)
+        for from detail let tri {
+            faces.append(tri)
+        }
+        black_panel(inactive, mut faces)
+        trace(faces, objects, faces.length() - 2, setup, N, spp, depth, mut fr, mut fg, mut fb)
+        if save and light ≡ 0 {
+            for exclusive N, exclusive N let y, x {
+                let int i ← y * N + x
+                r[[y, x]] ← fr[[i]]
+                g[[y, x]] ← fg[[i]]
+                b[[y, x]] ← fb[[i]]
+                fr[[i]] ← 0.0
+                fg[[i]] ← 0.0
+                fb[[i]] ← 0.0
+            }
+        }
+    }
+    if save {
+        let f32 scale ← 1.0 / (spp ↦ f32)
+        do {
+            console.write_partial("TRIGA-LG1\n§ §\n"(N, N))
+            for exclusive N let y {
+                mut list<f32> row ← empty
+                for exclusive N let x {
+                    let int i ← y * N + x
+                    row.append(r[[y, x]] * scale)
+                    row.append(g[[y, x]] * scale)
+                    row.append(b[[y, x]] * scale)
+                    row.append(fr[[i]] * scale)
+                    row.append(fg[[i]] * scale)
+                    row.append(fb[[i]] * scale)
+                }
+                console.write_bytes(row ↦ list<b8> via le)
+            }
+        } catch err {
+            throw "cannot write light groups"
+        }
+    } else {
+        for exclusive N, exclusive N let y, x {
+            r[[y, x]] ← fr[[y * N + x]]
+            g[[y, x]] ← fg[[y * N + x]]
+            b[[y, x]] ← fb[[y * N + x]]
+        }
+    }
+}
+
+# One lane owns an RGB pixel. Combine the two linear responses before display.
+@ public
+kernel relight<size N>(tf32[N, N, 2, 3] groups, tf32[2, 3] power,
+    mut tf32[N, N] r, mut tf32[N, N] g, mut tf32[N, N] b) → void {
+    for from r at [y, x] thread lane {
+        r[[y, x]] ← groups[[y, x, 0, 0]] * power[[0, 0]] + groups[[y, x, 1, 0]] * power[[1, 0]]
+        g[[y, x]] ← groups[[y, x, 0, 1]] * power[[0, 1]] + groups[[y, x, 1, 1]] * power[[1, 1]]
+        b[[y, x]] ← groups[[y, x, 0, 2]] * power[[0, 2]] + groups[[y, x, 1, 2]] * power[[1, 2]]
+    }
+}
+
+fn mix(ref list<string> args) {
+    assert args.length() ≡ 10 panic "mix width groups.lg ppm|pfm leftR leftG leftB rightR rightG rightB"
+    let int width ↤ args[1] ⊥ 0
+    assert width ≻ 0 and width ≼ 4096
+    assert args[3] ≡ "pfm" or args[3] ≡ "ppm"
+    let size N ← width
+    mut tf32[2, 3] power ← tf32[2, 3] {}
+    for exclusive 2, exclusive 3 let i, j {
+        let f32 value ↤ args[4 + i * 3 + j] ⊥ (-1.0)
+        assert value.finite() and value ≽ 0.0 panic "invalid emission"
+        power[[i, j]] ← value
+    }
+    do {
+        let _ raw ← fs.read_bytes(args[2])
+        let string signature ← "TRIGA-LG1\n§ §\n"(N, N)
+        let list<b8> header ↤ signature
+        assert raw.length() ≡ header.length() + width * width * 24 panic "bad light group size"
+        assert raw.take(header.length()) ≡ header panic "bad light group header"
+        let list<f32> values ↤ raw.drop(header.length()) via le
+        for from values let value {
+            assert value.finite() and value ≽ 0.0 panic "bad light group value"
+        }
+        let tf32[N, N, 2, 3] groups ↤ values
+        mut tf32[N, N] r ← tf32[N, N] {}
+        mut tf32[N, N] g ← tf32[N, N] {}
+        mut tf32[N, N] b ← tf32[N, N] {}
+        let int start ← time.monotonic()
+        relight(groups, power, mut r, mut g, mut b)
+        let f32 center ← r[[N / 2, N / 2]] + g[[N / 2, N / 2]] + b[[N / 2, N / 2]]
+        assert center.finite()
+        console.err ⇇ "mix § ns\n"(time.monotonic() - start)
+        output(r, g, b, 1, args[3] ≡ "pfm")
+    } catch err {
+        panic err
+    }
+}
+
+fn render(ref list<string> args) {
     mut int width ← 256
     mut int spp ← 32
     mut int depth ← 6
     if args.length() ≻ 0 then width ↤ args[0] ⊥ 0
     if args.length() ≻ 1 then spp ↤ args[1] ⊥ 0
     if args.length() ≻ 2 then depth ↤ args[2] ⊥ 0
-    if args.length() ≻ 5 or (args.length() ≡ 5 and args[4] ≢ "bvh" and args[4] ≢ "knot") or (args.length() ≻ 3 and args[3] ≢ "pfm" and args[3] ≢ "ppm") {
-        panic "usage: cornell [width] [samples] [depth] [ppm|pfm] [bvh|knot]"
+    let bool save ← args.length() ≡ 4 and args[3] ≡ "groups"
+    let bool twin ← args.length() ≡ 5 and args[4] ≡ "pair"
+    let bool bad_scene ← args.length() ≡ 5 and args[4] ≢ "bvh" and args[4] ≢ "knot" and ¬ twin
+    let bool bad_format ← args.length() ≻ 3 and args[3] ≢ "pfm" and args[3] ≢ "ppm" and ¬ save
+    if args.length() ≻ 5 or bad_scene or bad_format {
+        panic "usage: cornell [width] [samples] [depth] [ppm|pfm|groups] [bvh|knot|pair]"
     }
     assert width ≻ 0 and width ≼ 4096 panic "width must be 1..4096"
     assert spp ≻ 0 and spp ≼ 65536 panic "samples must be 1..65536"
@@ -157,10 +319,14 @@ main args args {
         eye ↤ [0.0, 1.0, 3.96], tan_half_fov ← 0.35,
         lamp ↤ [0.0, 1.995, 0.0], span ↤ [0.53, 0.47], emission ↤ [16.0, 15.5, 14.5]
     }
-    let bool knot ← args.length() ≡ 5 and args[4] ≡ "knot"
+    let bool knot ← save or twin or (args.length() ≡ 5 and args[4] ≡ "knot")
     mut _ objects ← room()
     if knot {
-        objects ← objects.take(5)
+        do {
+            objects ← objects.take(5)
+        } catch err {
+            panic "incomplete room"
+        }
         objects.append(transport.DiffuseBox {center ↤ [0.0, 0.07, 0.0], half_extent ↤ [0.76, 0.07, 0.54], yaw ← -0.12, albedo ↤ [0.10, 0.105, 0.135]})
     }
     let size B ← objects.length()
@@ -172,29 +338,14 @@ main args args {
         mut tf32[N, N] g ← tf32[N, N] {}
         mut tf32[N, N] b ← tf32[N, N] {}
         let int start ← time.monotonic()
-        if args.length() ≡ 5 {
+        if save or twin {
+            pair(objects, spp, depth, save, mut r, mut g, mut b)
+        } elif args.length() ≡ 5 {
             mut _ faces ← wavefront.triangulate(objects)
-            let int box_faces ← faces.length()
             if knot {
                 let _ detail ← sculpture()
                 for from detail let tri {
                     faces.append(tri)
-                }
-            }
-            let size T ← faces.length()
-            let int node_count ← 2 * faces.length() - 1
-            let size M ← node_count
-            mut tf32[T, 9] triangles ← tf32[T, 9] {}
-            mut tf32[M, 6] bounds ← tf32[M, 6] {}
-            mut ti32[M] primitive ← ti32[M] {}
-            mut ti32[M] escape ← ti32[M] {}
-            mut tf32[T, 3] colors ← tf32[T, 3] {}
-            bvh.pack(faces, mut triangles, mut bounds, mut primitive, mut escape)
-            for exclusive T, exclusive 3 let i, j {
-                if i ≺ box_faces {
-                    colors[[i, j]] ← objects[i / 12].albedo[j]
-                } else {
-                    colors[[i, j]] ← 0.82
                 }
             }
             let int pixels ← width * width
@@ -202,8 +353,7 @@ main args args {
             mut tf32[R] fr ← tf32[R] {}
             mut tf32[R] fg ← tf32[R] {}
             mut tf32[R] fb ← tf32[R] {}
-            transport.render_triangles(triangles, bounds, primitive, escape, colors, setup, width, 0, spp, depth,
-                mut fr, mut fg, mut fb)
+            trace(faces, objects, faces.length(), setup, width, spp, depth, mut fr, mut fg, mut fb)
             for exclusive N, exclusive N let y, x {
                 r[[y, x]] ← fr[[y * width + x]]
                 g[[y, x]] ← fg[[y * width + x]]
@@ -221,9 +371,21 @@ main args args {
         }
         let f32 center ← r[[width / 2, width / 2]]
         assert center.finite()
-        console.err ⇇ "§ px, § spp, § bounces, transport § ns\n"(width, spp, depth, time.monotonic() - start)
-        output(r, g, b, spp, hdr)
+        if save {
+            console.err ⇇ "§ px, § spp per lamp, § bounces, groups with encoding § ns\n"(width, spp, depth, time.monotonic() - start)
+        } else {
+            console.err ⇇ "§ px, § spp, § bounces, transport § ns\n"(width, spp, depth, time.monotonic() - start)
+        }
+        if ¬ save then output(r, g, b, spp, hdr)
     } catch err {
         panic err
+    }
+}
+
+main args args {
+    if args.length() ≻ 0 and args[0] ≡ "mix" {
+        mix(args)
+    } else {
+        render(args)
     }
 }

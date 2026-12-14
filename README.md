@@ -34,7 +34,10 @@ linear, floating-point RGB. See [rendering and verification](exempla/cornell.md)
 for the scene contract and numerical checks.
 
 The [triangle wavefront renderer](exempla/wavefront.md) adds a stackless
-BVH, compacted ray queues and an indexed trefoil scene.
+BVH, compacted ray queues and an indexed trefoil scene. Its
+[two-light demo](exempla/wavefront.md#relight-the-trefoil) saves the direct
+and bounced light from each ceiling panel so you can change either lamp's
+color or intensity without tracing again.
 
 ## Fly over Buenos Aires
 
