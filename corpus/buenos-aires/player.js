@@ -143,7 +143,7 @@ async function start() {
   }
   const shadow = pipeline('shadowVertex',null,1);
   const sky = pipeline('plane','reflectedSky',1);
-  const reflected = pipeline('mirror','shade',1);
+  const reflected = pipeline('mirror','mirrorShade',1);
   const water = pipeline('plane','river',samples);
   const solid = pipeline('city','shade',samples);
   function group(pipe,resources) {

@@ -108,12 +108,27 @@ fn model(v:Input,flip:f32) -> Vertex {
     return Vertex(project(p*vec3f(1,flip,1)),p,v.local*v.scale.xyz,vec4f(tint,v.scale.w),vec4f(v.scale.xyz,v.shape.z));
 }
 @vertex fn city(v:Input) -> Vertex { return model(v,1.0); }
-@vertex fn mirror(v:Input) -> Vertex { return model(v,-1.0); }
+@vertex fn mirror(v:Input) -> Vertex {
+    var out = model(v,-1.0);
+    // Clip submerged geometry at y = 0 before rasterization. With the camera
+    // above water, y/w increases with distance along each mirrored ray.
+    // The vertical ray component per unit w is at most 1 + tan(FOV/2).
+    out.clip.z = out.world.y / (1.0 + f.forward.w);
+    return out;
+}
 
+// Surface attributes stay in world space for both passes, including the
+// shadow lookup. The reflection sees them from below the water plane.
 @fragment fn shade(v:Vertex) -> @location(0) vec4f {
+    return surface(v, f.eye.xyz);
+}
+@fragment fn mirrorShade(v:Vertex) -> @location(0) vec4f {
+    return surface(v, f.eye.xyz * vec3f(1,-1,1));
+}
+fn surface(v:Vertex, eye:vec3f) -> vec4f {
     let p = v.world;
-    let toEye = f.eye.xyz-p;
-    let dist = length(toEye);
+    let toEye = eye-p;
+    let dist = max(length(toEye), 1e-6);
     let ray = -toEye/dist;
     var n = normalize(cross(dpdy(p),dpdx(p)));
     if (dot(n,ray)>0.0) { n = -n; }
@@ -137,7 +152,7 @@ fn model(v:Input,flip:f32) -> Vertex {
         let seed = hash(floor(cell)+floor(p.xz*0.006));
         let pane = select(vec2f(0.21+style*0.15,0.31),vec2f(0.467,0.406),glass);
         let window = 1.0-smoothstep(-0.036,0.036,max(panel.x-pane.x,panel.y-pane.y));
-        let fresnel = pow(1.0-abs(dot(ray,n)),3.0);
+        let fresnel = pow(max(0.0,1.0-abs(dot(ray,n))),3.0);
         let specular = reflect(ray,n);
         let reflection = atmos(specular)*(0.5+0.48*fresnel)+vec3f(0.9,0.49,0.18)*pow(max(0.0,dot(sun,specular)),28.0)*(1.0-night);
         var inside = mix(vec3f(0.09,0.14,0.21),reflection,select(0.35,0.90,glass))*(0.75+seed*0.32);

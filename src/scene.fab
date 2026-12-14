@@ -87,6 +87,8 @@ class SceneSlot {
 class SceneStore {
     mut list<SceneSlot> slots
 
+    # Keep parent explicit on updates. The CLIF runner currently declines an
+    # implicit copy of an optional class field, even for a visibility change.
     # --- Mutation ------------------------------------------------------------
     # These methods reject stale handles, duplicate parents, and cycles while
     # preserving the slot/generation identity of every live node.
@@ -98,7 +100,7 @@ class SceneStore {
     }
 
     fn contains(ref SceneHandle handle) → bool {
-        if handle.index ≽ self.slots.length() then return false
+        if handle.index ≺ 0 or handle.index ≽ self.slots.length() then return false
         let SceneSlot slot ← self.slots[handle.index]
         return slot.alive and slot.generation ≡ handle.generation
     }
@@ -118,8 +120,9 @@ class SceneStore {
         if parent_node ⊨ none then return false
         let SceneHandle ∪ none old_parent ← child_node.parent
         if old_parent ⊭ none {
-            if scene_handle_equals(old_parent, parent) then return false
+            if scene_handle_equals(old_parent, parent) or ¬self.contains(old_parent) then return false
         }
+        if ¬self.mark_world_dirty(child) then return false
         # Remove child from old parent's children list if it had one
         if old_parent ⊭ none {
             let SceneNode ∪ none old_node ← self.take(old_parent)
@@ -127,16 +130,17 @@ class SceneStore {
             self.replace(old_parent, self.without_children(old_node, child))
         }
         # Add child to parent's children list
+        # Rebuild only the list. Deep-copying every unchanged handle on each
+        # append is expensive for wide parents and serves no mutation here.
         mut list<SceneHandle> children ← empty
         for from parent_node.children let existing {
             children.append(existing)
         }
         children.append(child)
-        let _ updated_parent ← SceneNode {name = parent_node.name, kind = parent_node.kind, parent = parent_node.parent, children = children, visible = parent_node.visible, local_matrix = parent_node.local_matrix, world_matrix = parent_node.world_matrix, world_dirty = parent_node.world_dirty}
-        let _ updated_child ← SceneNode {name = child_node.name, kind = child_node.kind, parent = parent, children = child_node.children, visible = child_node.visible, local_matrix = child_node.local_matrix, world_matrix = child_node.world_matrix, world_dirty = true}
+        let _ updated_parent ← SceneNode {parent ← parent_node.parent, children ← children} from parent_node
+        let _ updated_child ← SceneNode {parent ← parent, world_dirty ← true} from child_node
         self.replace(parent, updated_parent)
         self.replace(child, updated_child)
-        self.mark_world_dirty(child)
         return true
     }
 
@@ -148,10 +152,16 @@ class SceneStore {
         if parent ⊨ none then return false
         let SceneNode ∪ none parent_node ← self.take(parent)
         if parent_node ⊨ none then return false
-        let _ detached_child ← SceneNode {name = child_node.name, kind = child_node.kind, children = child_node.children, visible = child_node.visible, local_matrix = child_node.local_matrix, world_matrix = child_node.world_matrix, world_dirty = true}
+        if ¬self.mark_world_dirty(child) then return false
+        # Omit the optional parent to clear the link on a fresh node.
+        let _ detached_child ← SceneNode {
+            name ← child_node.name, kind ← child_node.kind,
+            children ← child_node.children, visible ← child_node.visible,
+            local_matrix ← child_node.local_matrix, world_matrix ← child_node.world_matrix,
+            world_dirty ← true
+        }
         self.replace(parent, self.without_children(parent_node, child))
         self.replace(child, detached_child)
-        self.mark_world_dirty(child)
         return true
     }
 
@@ -183,16 +193,14 @@ class SceneStore {
     fn set_visible(ref SceneHandle handle, bool value) → bool {
         let SceneNode ∪ none node ← self.take(handle)
         if node ⊨ none then return false
-        self.replace(handle, SceneNode {name = node.name, kind = node.kind, parent = node.parent, children = node.children, visible = value, local_matrix = node.local_matrix, world_matrix = node.world_matrix, world_dirty = node.world_dirty})
-        return true
+        return self.replace(handle, SceneNode {parent ← node.parent, visible ← value} from node)
     }
 
     fn set_local_matrix(ref SceneHandle handle, matrix<f32, [4, 4]> matrix) → bool {
         let SceneNode ∪ none node ← self.take(handle)
         if node ⊨ none then return false
-        self.replace(handle, SceneNode {name = node.name, kind = node.kind, parent = node.parent, children = node.children, visible = node.visible, local_matrix = matrix, world_matrix = node.world_matrix, world_dirty = true})
-        self.mark_world_dirty(handle)
-        return true
+        if ¬self.mark_world_dirty(handle) then return false
+        return self.replace(handle, SceneNode {parent ← node.parent, local_matrix ← matrix, world_dirty ← true} from node)
     }
 
     fn mesh_world_matrix(ref SceneHandle handle) → matrix<f32, [4, 4]> ∪ none {
@@ -200,7 +208,8 @@ class SceneStore {
         if node ⊨ none then return null
         match node.kind {
             case SceneMesh let ?, ? {
-                return node.world_matrix
+                if ¬node.world_dirty then return node.world_matrix
+                return current_world(self, handle)
             }
             case _ {
                 return null
@@ -225,8 +234,7 @@ class SceneStore {
         let SceneNode ∪ none root_node ← self.take(root)
         if root_node ⊨ none then return false
         if root_node.parent ⊭ none then return false
-        self.refresh_world_node(root, math.matrix_identity())
-        return true
+        return self.refresh_world_node(root, math.matrix_identity())
     }
 
     # --- Internal helpers -----------------------------------------------------
@@ -258,7 +266,7 @@ class SceneStore {
         if node ⊨ none then return null
         mut list<SceneHandle> updated_handles ← copy handles
         updated_handles.append(handle)
-        mut SceneTraversal traversal ← SceneTraversal {handles = updated_handles, remaining = remaining - 1}
+        mut _ traversal ← SceneTraversal {handles = updated_handles, remaining = remaining - 1}
         for from node.children let child_handle {
             let SceneTraversal ∪ none current ← self.traverse_preorder(child_handle, traversal.handles, traversal.remaining)
             if current ⊨ none then return null
@@ -277,7 +285,7 @@ class SceneStore {
         if effectively_visible {
             updated_handles.append(handle)
         }
-        mut SceneTraversal traversal ← SceneTraversal {handles = updated_handles, remaining = remaining - 1}
+        mut _ traversal ← SceneTraversal {handles = updated_handles, remaining = remaining - 1}
         for from node.children let child_handle {
             let SceneTraversal ∪ none current ← self.traverse_visible_preorder(child_handle, traversal.handles, traversal.remaining, effectively_visible)
             if current ⊨ none then return null
@@ -302,7 +310,7 @@ class SceneStore {
                 }
             }
         }
-        mut SceneTraversal traversal ← SceneTraversal {handles = updated_handles, remaining = remaining - 1}
+        mut _ traversal ← SceneTraversal {handles = updated_handles, remaining = remaining - 1}
         for from node.children let child_handle {
             let SceneTraversal ∪ none current ← self.traverse_visible_mesh_preorder(child_handle, traversal.handles, traversal.remaining, effectively_visible)
             if current ⊨ none then return null
@@ -329,7 +337,7 @@ class SceneStore {
                 }
             }
         }
-        mut SceneMeshResourceTraversal traversal ← SceneMeshResourceTraversal {resources = updated_resources, remaining = remaining - 1}
+        mut _ traversal ← SceneMeshResourceTraversal {resources = updated_resources, remaining = remaining - 1}
         for from node.children let child_handle {
             let SceneMeshResourceTraversal ∪ none current ← self.traverse_visible_mesh_resources_preorder(child_handle, traversal.resources, updated_seen, traversal.remaining, effectively_visible)
             if current ⊨ none then return null
@@ -351,13 +359,13 @@ class SceneStore {
         if effectively_visible {
             match node.kind {
                 case SceneMesh let geometry, material {
-                    updated_handles.append(geometry_handles ✓ geometry ✗ material)
+                    updated_handles.append(when geometry_handles then geometry else material)
                 }
                 case _ {
                 }
             }
         }
-        mut resource.ResourceHandleTraversal traversal ← resource.ResourceHandleTraversal {handles = updated_handles, remaining = remaining - 1}
+        mut _ traversal ← resource.ResourceHandleTraversal {handles = updated_handles, remaining = remaining - 1}
         for from node.children let child_handle {
             let resource.ResourceHandleTraversal ∪ none current ← self.visible_mesh_resource_handles_preorder(child_handle, traversal.handles, updated_seen, traversal.remaining, effectively_visible, geometry_handles)
             if current ⊨ none then return null
@@ -368,8 +376,8 @@ class SceneStore {
     }
 
     fn replace(ref SceneHandle handle, SceneNode node) → bool {
-        let SceneSlot slot ← self.slots[handle.index]
-        self.slots[handle.index] ← SceneSlot {generation = slot.generation, alive = true, node = node}
+        if ¬self.contains(handle) then return false
+        self.slots[handle.index] ← SceneSlot {generation ← handle.generation, alive ← true, node ← node}
         return true
     }
 
@@ -380,7 +388,7 @@ class SceneStore {
                 children.append(existing)
             }
         }
-        return SceneNode {name = parent.name, kind = parent.kind, parent = parent.parent, children = children, visible = parent.visible, local_matrix = parent.local_matrix, world_matrix = parent.world_matrix, world_dirty = parent.world_dirty}
+        return SceneNode {parent ← parent.parent, children ← children} from parent
     }
 
     fn would_cycle(ref SceneHandle child, ref SceneHandle parent) → bool {
@@ -388,7 +396,7 @@ class SceneStore {
         for exclusive self.slots.length() + 1 {
             if scene_handle_equals(cursor, child) then return true
             let SceneNode ∪ none current ← self.take(cursor)
-            if current ⊨ none then return false
+            if current ⊨ none then return true
             let SceneHandle ∪ none next ← current.parent
             if next ⊨ none then return false
             cursor ← next
@@ -397,22 +405,30 @@ class SceneStore {
     }
 
     fn mark_world_dirty(ref SceneHandle handle) → bool {
-        let SceneNode ∪ none node ← self.take(handle)
-        if node ⊨ none then return false
-        self.replace(handle, SceneNode {name = node.name, kind = node.kind, parent = node.parent, children = node.children, visible = node.visible, local_matrix = node.local_matrix, world_matrix = node.world_matrix, world_dirty = true})
-        for from node.children let child_handle {
-            self.mark_world_dirty(child_handle)
+        let _ branch ← checked_subtree(self, handle)
+        if branch ⊨ none then return false
+        for from branch let member {
+            let _ node ← self.slots[member.index].node
+            if ¬node.world_dirty {
+                self.replace(member, SceneNode {parent ← node.parent, world_dirty ← true} from node)
+            }
         }
         return true
     }
 
     fn refresh_world_node(ref SceneHandle handle, matrix<f32, [4, 4]> parent_world) → bool {
-        let SceneNode ∪ none node ← self.take(handle)
-        if node ⊨ none then return false
-        let matrix<f32, [4, 4]> world ← parent_world ⋅ node.local_matrix
-        self.replace(handle, SceneNode {name = node.name, kind = node.kind, parent = node.parent, children = node.children, visible = node.visible, local_matrix = node.local_matrix, world_matrix = world, world_dirty = false})
-        for from node.children let child_handle {
-            self.refresh_world_node(child_handle, world)
+        let _ branch ← checked_subtree(self, handle)
+        if branch ⊨ none then return false
+        for from branch at [i] let member {
+            let _ node ← self.slots[member.index].node
+            mut _ base ← parent_world
+            if i ≻ 0 {
+                let _ parent ← node.parent
+                if parent ⊨ none then return false
+                base ← self.slots[parent.index].node.world_matrix
+            }
+            let _ world ← base ⋅ node.local_matrix
+            self.replace(member, SceneNode {parent ← node.parent, world_matrix ← world, world_dirty ← false} from node)
         }
         return true
     }
@@ -434,6 +450,56 @@ class SceneStore {
         if traversal ⊨ none then return null
         return traversal.handles
     }
+}
+
+# Validate the entire edit before writing any cache entries. The work list is
+# parent-first, bounded by slot count, and does not recurse on corrupt links.
+fn checked_subtree(ref SceneStore store, ref SceneHandle root) → list<SceneHandle> ∪ none {
+    if ¬store.contains(root) then return null
+    mut list<SceneHandle> branch ← empty
+    branch.append(SceneHandle {index ← root.index, generation ← root.generation})
+    mut set<int> seen ← empty
+    seen.add(root.index)
+    for exclusive store.slots.length() let i {
+        if i ≽ branch.length() then return branch
+        let _ handle ← branch[i]
+        let _ node ← store.slots[handle.index].node
+        for from node.children let child {
+            if seen.has(child.index) or ¬store.contains(child) then return null
+            let _ parent ← store.slots[child.index].node.parent
+            if parent ⊨ none then return null
+            if ¬scene_handle_equals(parent, handle) then return null
+            seen.add(child.index)
+            branch.append(child)
+        }
+    }
+    return branch
+}
+
+# Render queries borrow the store. Compose a dirty path from its nearest clean
+# ancestor without mutating the cache or returning an obsolete transform.
+fn current_world(ref SceneStore store, ref SceneHandle handle) → matrix<f32, [4, 4]> ∪ none {
+    mut SceneHandle cursor ← copy handle
+    mut list<SceneHandle> path ← empty
+    mut _ world ← math.matrix_identity()
+    for exclusive store.slots.length() let i {
+        let _ node ← store.take(cursor)
+        if node ⊨ none then return null
+        if ¬node.world_dirty {
+            world ← node.world_matrix
+            break
+        }
+        path.append(cursor)
+        let _ parent ← node.parent
+        if parent ⊨ none then break
+        if i + 1 ≡ store.slots.length() then return null
+        cursor ← parent
+    }
+    for exclusive path.length() let i {
+        let _ member ← path[path.length() - 1 - i]
+        world ← world ⋅ store.slots[member.index].node.local_matrix
+    }
+    return world
 }
 
 # Traversal fact carriers keep internal bounds and the render-facing payload
@@ -544,7 +610,7 @@ fn visible_meshes(ref SceneStore store, ref SceneHandle root, matrix<f32, [4, 4]
     # Single traversal: collect all visible mesh data at once
     let SceneTraversal ∪ none traversal ← store.traverse_visible_mesh_preorder(root, empty, store.slots.length(), true)
     if traversal ⊨ none then return null
-    mut VisibleMeshes meshes ← VisibleMeshes {}
+    mut _ meshes ← VisibleMeshes {}
     for from traversal.handles let handle {
         let SceneNode ∪ none node ← store.take(handle)
         if node ⊨ none then return null
@@ -553,7 +619,13 @@ fn visible_meshes(ref SceneStore store, ref SceneHandle root, matrix<f32, [4, 4]
             case SceneMesh let geometry, material {
                 meshes.geometry_resources.append(geometry)
                 meshes.material_resources.append(material)
-                meshes.payloads.append(math.transform_payload(node.world_matrix, view_projection))
+                mut _ world ← node.world_matrix
+                if node.world_dirty {
+                    let _ resolved ← current_world(store, handle)
+                    if resolved ⊨ none then return null
+                    world ← resolved
+                }
+                meshes.payloads.append(math.transform_payload(world, view_projection))
             }
             case _ {
             }
@@ -583,7 +655,7 @@ fn scene_group(string name) → SceneNode {
 
 @ public
 fn scene_mesh(string name, ref resource.ResourceHandle geometry, ref resource.ResourceHandle material) → SceneNode {
-    return scene_node(name, variant SceneMesh {geometry ← resource.ResourceHandle {index = geometry.index, generation = geometry.generation}, material ← resource.ResourceHandle {index = material.index, generation = material.generation}} ∷ SceneNodeKind)
+    return scene_node(name, variant SceneMesh {geometry ← resource.ResourceHandle {index = geometry.index, generation = geometry.generation}, material ← resource.ResourceHandle {index = material.index, generation = material.generation}})
 }
 
 @ public
@@ -607,15 +679,74 @@ fn scene_handle_equals(ref SceneHandle a, ref SceneHandle b) → bool {
 # Co-located package tests for SceneStore identity, hierarchy, and traversal.
 import from "triga:scene"
 import from "triga:resource"
+import from "triga:math"
 
 # Parent links are public fields, so a test can corrupt them directly. The
 # attach path never builds a cycle; this does, to exercise the bounded
 # parent-chain walks.
 fn reparented(scene.SceneNode node, scene.SceneHandle parent) → scene.SceneNode {
-    return scene.SceneNode {name = node.name, kind = node.kind, parent = parent, children = node.children, visible = node.visible, local_matrix = node.local_matrix, world_matrix = node.world_matrix, world_dirty = node.world_dirty}
+    return scene.SceneNode {parent ← parent} from node
 }
 
 describe "scene store lifecycle" {
+    test "negative and stale handles cannot read or resurrect a slot" {
+        mut _ store ← scene.scene_store()
+        let _ handle ← store.insert(scene.scene_group("a"))
+        let _ bad ← scene.SceneHandle {index ← -1, generation ← 0}
+        assert ¬store.contains(bad)
+        assert store.take(bad) ⊨ none
+        assert ¬store.replace(bad, scene.scene_group("b"))
+        assert store.remove(handle)
+        assert ¬store.replace(handle, scene.scene_group("b"))
+        assert ¬store.contains(scene.SceneHandle {index ← handle.index, generation ← 1})
+    }
+
+    test "dirty parent edits reach mesh and packet queries before cache refresh" {
+        mut _ store ← scene.scene_store()
+        let _ id ← resource.ResourceHandle {index ← 1, generation ← 0}
+        let _ root ← store.insert(scene.scene_group("root"))
+        let _ mesh ← store.insert(scene.scene_mesh("mesh", id, id))
+        assert store.attach(mesh, root)
+        assert store.set_local_matrix(mesh, math.matrix_translation([2.0, 1.0, 3.0] ↦ vf32[3]))
+        assert store.refresh_world(root)
+        assert store.set_local_matrix(root, math.matrix_scale([3.0, 2.0, 1.0] ↦ vf32[3]))
+        let _ before ← store.mesh_world_matrix(mesh)
+        assert before ⊭ none
+        assert before[[0, 3]] ≡ (6.0 ∷ f32)
+        let _ visible ← scene.visible_meshes(store, root, math.matrix_identity())
+        assert visible ⊭ none
+        assert visible.payloads[0].values[12] ≡ (6.0 ∷ f32)
+        assert store.refresh_world(root)
+        let _ clean ← store.take(mesh)
+        assert clean ⊭ none
+        assert ¬clean.world_dirty
+        let _ after ← store.mesh_world_matrix(mesh)
+        assert after ⊭ none
+        assert after[[0, 3]] ≡ before[[0, 3]]
+        assert store.detach(mesh)
+        let _ alone ← store.mesh_world_matrix(mesh)
+        assert alone ⊭ none
+        assert alone[[0, 3]] ≡ (2.0 ∷ f32)
+    }
+
+    test "bad children fail before any cache mutation" {
+        mut _ store ← scene.scene_store()
+        let _ root ← store.insert(scene.scene_group("root"))
+        let _ leaf ← store.insert(scene.scene_group("leaf"))
+        assert store.attach(leaf, root)
+        let _ node ← store.take(leaf)
+        assert node ⊭ none
+        assert store.replace(leaf, scene.SceneNode {parent ← node.parent, children ← [root]} from node)
+        assert ¬store.refresh_world(root)
+        assert ¬store.mark_world_dirty(root)
+        let _ top ← store.take(root)
+        assert top ⊭ none
+        assert top.world_dirty
+        let _ missing ← scene.SceneHandle {index ← 99, generation ← 0}
+        assert store.replace(leaf, scene.SceneNode {parent ← node.parent, children ← [missing]} from node)
+        assert ¬store.refresh_world(root)
+    }
+
     test "empty stores distinguish absent names from invalid handles" {
         mut scene.SceneStore store ← scene.scene_store()
         let scene.SceneHandle missing ← scene.SceneHandle {index = 0, generation = 0}

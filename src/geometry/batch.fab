@@ -88,72 +88,50 @@ class VisibleFaceMeshFacts {
 
 # --- Scalar payload and mesh-shape helpers ---
 
-# Non-positive face counts are rejected with `null`; accepted counts are
-# expanded into the fixed visible-face topology and byte counts above.
+# An int has a signed 64-bit result. Check the exact bound before multiplying
+# even when someone requests byte counts without allocating a mesh.
+const int MAX_COUNT = 9223372036854775807
+const int ATTRIBUTE_BYTES = 4 * 3 * 4
+const int INDEX_BYTES = 6 * 4
+
+fn per_face(int count, int units) → int ∪ none {
+    if count ≼ 0 or count ≻ MAX_COUNT / units then return null
+    return count * units
+}
 
 @ public
 fn visible_face_vertex_count(int face_count) → int ∪ none {
-    if face_count ≼ 0 then return null
-
-    return face_count * 4
+    return per_face(face_count, 4)
 }
 
 @ public
 fn visible_face_index_count(int face_count) → int ∪ none {
-    if face_count ≼ 0 then return null
-
-    return face_count * 6
+    return per_face(face_count, 6)
 }
 
 @ public
 fn visible_face_triangle_count(int face_count) → int ∪ none {
-    if face_count ≼ 0 then return null
-
-    return face_count * 2
+    return per_face(face_count, 2)
 }
 
 @ public
 fn visible_face_position_payload_byte_count(int face_count) → int ∪ none {
-    let int ∪ none vertex_count ← visible_face_vertex_count(face_count)
-
-    if vertex_count ⊨ none then return null
-
-    return vertex_count * 3 * 4
+    return per_face(face_count, ATTRIBUTE_BYTES)
 }
 
 @ public
 fn visible_face_color_payload_byte_count(int face_count) → int ∪ none {
-    let int ∪ none vertex_count ← visible_face_vertex_count(face_count)
-
-    if vertex_count ⊨ none then return null
-
-    return vertex_count * 3 * 4
+    return per_face(face_count, ATTRIBUTE_BYTES)
 }
 
 @ public
 fn visible_face_index_payload_byte_count(int face_count) → int ∪ none {
-    let int ∪ none index_count ← visible_face_index_count(face_count)
-
-    if index_count ⊨ none then return null
-
-    return index_count * 4
+    return per_face(face_count, INDEX_BYTES)
 }
 
 @ public
 fn visible_face_payload_byte_count(int face_count) → int ∪ none {
-    let int ∪ none position_bytes ← visible_face_position_payload_byte_count(face_count)
-
-    if position_bytes ⊨ none then return null
-
-    let int ∪ none color_bytes ← visible_face_color_payload_byte_count(face_count)
-
-    if color_bytes ⊨ none then return null
-
-    let int ∪ none index_bytes ← visible_face_index_payload_byte_count(face_count)
-
-    if index_bytes ⊨ none then return null
-
-    return position_bytes + color_bytes + index_bytes
+    return per_face(face_count, 2 * ATTRIBUTE_BYTES + INDEX_BYTES)
 }
 
 @ public
@@ -194,6 +172,14 @@ fn visible_face_mesh_facts(int face_count) → VisibleFaceMeshFacts ∪ none {
 import from "triga:geometry/batch"
 
 describe "geometry batch facts" {
+    test "face counts are bounded by each result width before multiplication" {
+        assert batch.visible_face_mesh_facts(9223372036854775807) ⊨ none
+        assert batch.visible_face_vertex_count(2305843009213693952) ⊨ none
+        assert batch.visible_face_payload_byte_count(76861433640456466) ⊨ none
+        assert (batch.visible_face_payload_byte_count(76861433640456465) coalesce 0) ≡ 9223372036854775800
+        assert batch.visible_face_position_payload_byte_count(76861433640456466) ⊭ none
+    }
+
     test "visible face helpers return exact counts and byte totals" {
         assert (batch.visible_face_vertex_count(2) coalesce 0) ≡ 8
         assert (batch.visible_face_index_count(2) coalesce 0) ≡ 12

@@ -64,12 +64,19 @@ class ResourceTransition {
     mut bool changed
 
     fn valid() → bool {
-        if self.previous.index ≢ self.current.index then return false
+        if self.previous.index ≺ 0 or self.previous.index ≢ self.current.index then return false
+        if self.previous.generation ≺ 0 or self.current.generation ≺ 0 then return false
 
         if self.changed then return self.current.generation ≡ self.previous.generation + 1
 
         return self.current.generation ≡ self.previous.generation
     }
+}
+
+# Absence is legal on one side of creation or removal.
+fn matches_slot(ResourceHandle ∪ none handle, int index) → bool {
+    if handle ⊨ none then return true
+    return handle.index ≡ index and handle.generation ≽ 0
 }
 
 # ResourceLifecycleTransition extends the replacement model with creation and
@@ -86,11 +93,8 @@ class ResourceLifecycleTransition {
         let ResourceHandle ∪ none previous ← self.previous
         let ResourceHandle ∪ none current ← self.current
 
-        if previous ⊨ none and current ⊨ none then return false
-
-        if previous ⊭ none and previous.index ≢ self.logical_index then return false
-
-        if current ⊭ none and current.index ≢ self.logical_index then return false
+        if self.logical_index ≺ 0 then return false
+        if ¬matches_slot(previous, self.logical_index) or ¬matches_slot(current, self.logical_index) then return false
 
         if self.removed then return self.changed and previous ⊭ none and current ⊨ none
 
@@ -135,24 +139,15 @@ class ResourceHandleTraversal {
 # Free functions over a transition list: validation checks the whole batch
 # before facts, counts, or handle projections are derived.
 
-fn transition_index_seen(ref list<ResourceTransition> transitions, int limit, int resource_index) → bool {
-    for exclusive limit let i {
-        let ResourceTransition transition ← transitions[i]
-
-        if transition.current.index ≡ resource_index then return true
-    }
-
-    return false
-}
-
 @ public
 fn transitions_valid(ref list<ResourceTransition> transitions) → bool {
-    for from transitions at [i] let transition {
+    mut set<int> seen ← empty
+    for from transitions let transition {
         if ¬transition.valid() then return false
-
-        if transition_index_seen(transitions, i, transition.current.index) then return false
+        let int index ← transition.current.index
+        if seen.has(index) then return false
+        seen.add(index)
     }
-
     return true
 }
 
@@ -265,24 +260,15 @@ fn transition_unchanged_handles(ref list<ResourceTransition> transitions) → li
 # preserving the same logical index. Batch accessors intentionally return
 # `null` for duplicate or generation-inconsistent input.
 
-fn lifecycle_index_seen(ref list<ResourceLifecycleTransition> transitions, int limit, int logical_index) → bool {
-    for exclusive limit let i {
-        let ResourceLifecycleTransition transition ← transitions[i]
-
-        if transition.logical_index ≡ logical_index then return true
-    }
-
-    return false
-}
-
 @ public
 fn lifecycles_valid(ref list<ResourceLifecycleTransition> transitions) → bool {
-    for from transitions at [i] let transition {
+    mut set<int> seen ← empty
+    for from transitions let transition {
         if ¬transition.valid() then return false
-
-        if lifecycle_index_seen(transitions, i, transition.logical_index) then return false
+        let int index ← transition.logical_index
+        if seen.has(index) then return false
+        seen.add(index)
     }
-
     return true
 }
 
@@ -569,6 +555,15 @@ fn lifecycle_current_handles(ref list<ResourceLifecycleTransition> transitions) 
 import from "triga:resource"
 
 describe "resource handle identity" {
+    test "invalid slot and generation values never describe a live transition" {
+        let _ bad_index ← resource.ResourceHandle {index ← -1, generation ← 1}
+        let _ bad_generation ← resource.ResourceHandle {index ← 1, generation ← -1}
+        assert ¬bad_index.transition_unchanged().valid()
+        assert ¬bad_generation.transition_replaced().valid()
+        assert ¬bad_index.lifecycle_created().valid()
+        assert ¬bad_generation.lifecycle_removed().valid()
+    }
+
     test "generation is part of identity and replacement advances it" {
         let resource.ResourceHandle original ← resource.ResourceHandle {index = 7, generation = 2}
         let resource.ResourceHandle replacement ← original.next()

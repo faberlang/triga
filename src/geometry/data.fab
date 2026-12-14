@@ -111,12 +111,11 @@ class Geometry {
     # stage; structural queries such as `element_count()` remain direct.
 
     fn valid() → bool {
-        if self.vertex_count ≡ 0 then return false
+        if self.vertex_count ≼ 0 then return false
         if ¬self.attributes_valid() then return false
         if ¬self.indices_valid() then return false
         let int element_count ← self.element_count()
-        if self.draw_range.count ≡ 0 then return false
-        if self.draw_range.start + self.draw_range.count ≻ element_count then return false
+        if ¬range_fits(self.draw_range.start, self.draw_range.count, element_count) then return false
         if ¬topology_range_valid(self.topology, self.draw_range.start, self.draw_range.count) then return false
         if ¬self.topology_valid() then return false
         return self.groups_valid()
@@ -124,14 +123,17 @@ class Geometry {
 
     fn attributes_valid() → bool {
         mut bool has_position ← false
-        for exclusive self.attributes.length() let i {
-            let attribute.Attribute attr ← self.attributes[i]
+        for from self.attributes at [i] let attr {
             if ¬attr.valid() then return false
             if attr.element_count ≢ self.vertex_count then return false
             if attr.name ≡ "position" {
                 has_position ← true
                 if attr.component_width ≢ 3 then return false
-                if attr.float32_values() ⊨ none then return false
+                let _ values ← attr.float32_values()
+                if values ⊨ none then return false
+                for from values let coordinate {
+                    if ¬coordinate.finite() then return false
+                }
             }
             for exclusive i let j {
                 let attribute.Attribute previous ← self.attributes[j]
@@ -155,14 +157,12 @@ class Geometry {
     fn groups_valid() → bool {
         let int element_count ← self.element_count()
         mut int previous_end ← 0
-        for exclusive self.groups.length() let i {
-            let batch.GeometryGroup group ← self.groups[i]
-            if group.count ≡ 0 then return false
+        for from self.groups let group {
+            if group.material_index ≺ 0 then return false
+            if ¬range_fits(group.start, group.count, element_count) then return false
             if ¬topology_range_valid(self.topology, group.start, group.count) then return false
             if group.start ≺ previous_end then return false
-            let int group_end ← group.start + group.count
-            if group_end ≻ element_count then return false
-            previous_end ← group_end
+            previous_end ← group.start + group.count
         }
         return true
     }
@@ -228,11 +228,7 @@ class Geometry {
 
     fn vertex_payload_byte_count() → int ∪ none {
         if ¬self.valid() then return null
-        mut int total ← 0
-        for from self.attributes let attribute {
-            total ← total + attribute.scalar_count() * attribute.scalar_bytes()
-        }
-        return total
+        return vertex_bytes(self.attributes)
     }
 
     fn index_payload_byte_count() → int ∪ none {
@@ -242,11 +238,8 @@ class Geometry {
     }
 
     fn payload_byte_count() → int ∪ none {
-        let int ∪ none vertex_bytes ← self.vertex_payload_byte_count()
-        if vertex_bytes ⊨ none then return null
-        let int ∪ none index_bytes ← self.index_payload_byte_count()
-        if index_bytes ⊨ none then return vertex_bytes
-        return vertex_bytes + index_bytes
+        if ¬self.valid() then return null
+        return vertex_bytes(self.attributes) + self.indices.length() * 4
     }
 
     # --- Primitive counts -----------------------------------------------
@@ -279,37 +272,29 @@ class Geometry {
 
     fn draw_command(int instance_count) → batch.GeometryDrawCommand ∪ none {
         if ¬self.valid() then return null
-        if instance_count ≡ 0 then return null
+        if instance_count ≼ 0 then return null
         return batch.GeometryDrawCommand {indexed = self.indexed, element_count = self.draw_range.count, first_element = self.draw_range.start, base_vertex = 0, instance_count = instance_count, material_index = 0}
     }
 
     fn group_draw_command(int group_index, int instance_count) → batch.GeometryDrawCommand ∪ none {
         if ¬self.valid() then return null
-        if group_index ≽ self.groups.length() then return null
-        if instance_count ≡ 0 then return null
-        let batch.GeometryGroup group ← self.groups[group_index]
-        return batch.GeometryDrawCommand {indexed = self.indexed, element_count = group.count, first_element = group.start, base_vertex = 0, instance_count = instance_count, material_index = group.material_index}
+        if group_index ≺ 0 or group_index ≽ self.groups.length() then return null
+        if instance_count ≼ 0 then return null
+        return command_for_group(self.groups[group_index], self.indexed, instance_count)
     }
 
     fn group_draw_commands(int instance_count) → list<batch.GeometryDrawCommand> ∪ none {
-        if ¬self.valid() then return null
-        if instance_count ≡ 0 then return null
+        if instance_count ≼ 0 or ¬self.valid() then return null
         mut list<batch.GeometryDrawCommand> commands ← empty
-        for exclusive self.groups.length() let i {
-            let batch.GeometryDrawCommand ∪ none value ← self.group_draw_command(i, instance_count)
-            if value ⊨ none then return null
-            commands.append(value)
+        for from self.groups let group {
+            commands.append(command_for_group(group, self.indexed, instance_count))
         }
         return commands
     }
 
     fn group_element_total() → int ∪ none {
         if ¬self.valid() then return null
-        mut int total ← 0
-        for from self.groups let group {
-            total ← total + group.count
-        }
-        return total
+        return grouped_elements(self.groups)
     }
 
     # --- Bounding volumes ------------------------------------------------
@@ -330,7 +315,7 @@ class Geometry {
 
     fn group_bounding_box(int group_index) → bounds.BoundingBox ∪ none {
         if ¬self.valid() then return null
-        if group_index ≽ self.groups.length() then return null
+        if group_index ≺ 0 or group_index ≽ self.groups.length() then return null
         let batch.GeometryGroup group ← self.groups[group_index]
         let list<f32> positions ← self.position_values()
         let vector<f32, size 3> first ← vertex_position(positions, element_vertex(self, group.start))
@@ -353,6 +338,7 @@ class Geometry {
         for exclusive self.vertex_count let vertex {
             radius ← radius ⊔ (vertex_position(positions, vertex) - center).norm()
         }
+        if ¬radius.finite() then return null
         return bounds.BoundingSphere {center_x = center[0], center_y = center[1], center_z = center[2], radius = radius}
     }
 
@@ -366,6 +352,7 @@ class Geometry {
         for range group.start ‥ (group.start + group.count) let element {
             radius ← radius ⊔ (vertex_position(positions, element_vertex(self, element)) - center).norm()
         }
+        if ¬radius.finite() then return null
         return bounds.BoundingSphere {center_x = center[0], center_y = center[1], center_z = center[2], radius = radius}
     }
 
@@ -384,7 +371,7 @@ class Geometry {
             }
         }
         let list<f32> positions ← self.position_values()
-        let vector<f32, size 3> zero ← [0.0, 0.0, 0.0] ↦ vector<f32, size 3>
+        let vf32[3] zero ↤ [0.0, 0.0, 0.0]
         mut list<vector<f32, size 3>> sums ← empty
         for exclusive self.vertex_count {
             sums.append(zero)
@@ -402,7 +389,7 @@ class Geometry {
         mut list<f32> normals ← empty
         for from sums let corner_sum {
             let f32 magnitude ← corner_sum.norm()
-            if magnitude ≅ 0.0 then return null
+            if ¬magnitude.finite() or magnitude ≅ 0.0 then return null
             let vector<f32, size 3> unit ← corner_sum / magnitude
             normals.append(unit[0])
             normals.append(unit[1])
@@ -417,7 +404,7 @@ class Geometry {
         let f32 width ← bnd.max_x - bnd.min_x
         let f32 height ← bnd.max_y - bnd.min_y
         let f32 zero ← 0.0
-        if width ≡ zero or height ≡ zero then return null
+        if ¬width.finite() or ¬height.finite() or width ≡ zero or height ≡ zero then return null
         let list<f32> positions ← self.position_values()
         mut list<f32> uvs ← empty
         for exclusive self.vertex_count let vertex {
@@ -444,7 +431,7 @@ class Geometry {
 
     fn vertex_layout_at(int index) → layout.VertexAttributeLayout ∪ none {
         if ¬self.valid() then return null
-        if index ≽ self.attributes.length() then return null
+        if index ≺ 0 or index ≽ self.attributes.length() then return null
         let attribute.Attribute attr ← self.attributes[index]
         return attr.vertex_layout()
     }
@@ -515,31 +502,33 @@ class Geometry {
     # --- Batch facts -----------------------------------------------------
 
     fn indexed_draw_batch_facts(int instance_count) → batch.IndexedGeometryDrawBatchFacts ∪ none {
-        if ¬self.valid() then return null
-        if ¬self.indexed then return null
-        if instance_count ≡ 0 then return null
-        let list<batch.GeometryDrawCommand> ∪ none commands ← self.group_draw_commands(instance_count)
-        if commands ⊨ none then return null
-        let int ∪ none grouped_elements ← self.group_element_total()
-        if grouped_elements ⊨ none then return null
-        let int ∪ none vertex_bytes ← self.vertex_payload_byte_count()
-        if vertex_bytes ⊨ none then return null
-        let int ∪ none index_bytes ← self.index_payload_byte_count()
-        if index_bytes ⊨ none then return null
-        let int ∪ none total_bytes ← self.payload_byte_count()
-        if total_bytes ⊨ none then return null
-        return batch.IndexedGeometryDrawBatchFacts {draw_count = commands.length(), grouped_element_total = grouped_elements, vertex_payload_byte_count = vertex_bytes, index_payload_byte_count = index_bytes, total_payload_byte_count = total_bytes}
+        if instance_count ≼ 0 or ¬self.indexed or ¬self.valid() then return null
+        let int vertices ← vertex_bytes(self.attributes)
+        let int indices ← self.indices.length() * 4
+        return batch.IndexedGeometryDrawBatchFacts {
+            draw_count ← self.groups.length(),
+            grouped_element_total ← grouped_elements(self.groups),
+            vertex_payload_byte_count ← vertices,
+            index_payload_byte_count ← indices,
+            total_payload_byte_count ← vertices + indices
+        }
     }
 
     fn line_draw_batch_facts(int instance_count) → batch.LineGeometryDrawBatchFacts ∪ none {
-        if ¬self.valid() then return null
-        if ¬self.indexed then return null
-        if instance_count ≡ 0 then return null
-        let int ∪ none line_count ← self.line_count()
-        if line_count ⊨ none then return null
-        let batch.IndexedGeometryDrawBatchFacts ∪ none batch_facts ← self.indexed_draw_batch_facts(instance_count)
-        if batch_facts ⊨ none then return null
-        return batch.LineGeometryDrawBatchFacts {draw_count = batch_facts.draw_count, line_count = line_count, grouped_element_total = batch_facts.grouped_element_total, vertex_payload_byte_count = batch_facts.vertex_payload_byte_count, index_payload_byte_count = batch_facts.index_payload_byte_count, total_payload_byte_count = batch_facts.total_payload_byte_count}
+        match self.topology {
+            case LineList {}
+            case _ { return null }
+        }
+        let _ facts ← self.indexed_draw_batch_facts(instance_count)
+        if facts ⊨ none then return null
+        return batch.LineGeometryDrawBatchFacts {
+            draw_count ← facts.draw_count,
+            line_count ← self.indices.length() / 2,
+            grouped_element_total ← facts.grouped_element_total,
+            vertex_payload_byte_count ← facts.vertex_payload_byte_count,
+            index_payload_byte_count ← facts.index_payload_byte_count,
+            total_payload_byte_count ← facts.total_payload_byte_count
+        }
     }
 }
 
@@ -614,6 +603,30 @@ fn colored_quad_mesh_append(list<f32> positions, list<f32> colors, list<u32> ind
 
 # --- Private scalar and code helpers (free functions, no class receiver) ---
 
+# Validate signed inputs before adding them. Never form an overflowing end.
+fn range_fits(int start, int count, int available) → bool {
+    return start ≽ 0 and count ≻ 0 and start ≼ available and count ≼ available - start
+}
+
+# Private projections operate on previously validated geometry. In particular
+# building N commands must not walk the full index stream N times.
+fn command_for_group(ref batch.GeometryGroup group, bool indexed, int instances) → batch.GeometryDrawCommand {
+    return batch.GeometryDrawCommand {
+        indexed ← indexed, element_count ← group.count, first_element ← group.start,
+        base_vertex ← 0, instance_count ← instances, material_index ← group.material_index
+    }
+}
+
+fn grouped_elements(ref list<batch.GeometryGroup> groups) → int {
+    return reduce via sum from 0 ‥ groups.length() let i { return groups[i].count }
+}
+
+fn vertex_bytes(ref list<attribute.Attribute> attributes) → int {
+    # All validated streams have the same vertex count and four-byte scalars.
+    let int width ← reduce via sum from 0 ‥ attributes.length() let i { return attributes[i].component_width }
+    return width * attributes[0].element_count * attributes[0].scalar_bytes()
+}
+
 # Positions are stored flat (x, y, z per vertex); this reads one vertex as a
 # vector so callers work with vector arithmetic instead of stride indexing.
 fn vertex_position(list<f32> positions, int vertex) → vector<f32, size 3> {
@@ -630,7 +643,9 @@ fn element_vertex(ref Geometry geometry, int element) → int {
 }
 
 fn box_center(bounds.BoundingBox bnd) → vector<f32, size 3> {
-    return [(bnd.min_x + bnd.max_x) * 0.5, (bnd.min_y + bnd.max_y) * 0.5, (bnd.min_z + bnd.max_z) * 0.5] ↦ vector<f32, size 3>
+    let vf32[3] low ↤ [bnd.min_x, bnd.min_y, bnd.min_z]
+    let vf32[3] high ↤ [bnd.max_x, bnd.max_y, bnd.max_z]
+    return low * 0.5 + high * 0.5
 }
 
 fn topology_code(ref PrimitiveTopology topology) → int {
@@ -708,6 +723,50 @@ fn within_relative(f32 actual, f32 expected, f32 tolerance) → bool {
 }
 
 describe "buffer geometry contracts" {
+    test "signed draw inputs never reach host commands or negative subscripts" {
+        let _ g ← quad_geometry()
+        assert g.draw_command(-1) ⊨ none
+        assert g.group_draw_command(-1, 1) ⊨ none
+        assert g.group_draw_command(0, -1) ⊨ none
+        assert g.group_draw_commands(-1) ⊨ none
+        assert g.indexed_draw_batch_facts(-1) ⊨ none
+        assert g.group_bounding_box(-1) ⊨ none
+        assert g.group_bounding_sphere(-1) ⊨ none
+        assert g.vertex_layout_at(-1) ⊨ none
+        assert g.vertex_layout_location(-1) ⊨ none
+        let _ location ← attribute.float32_attribute("uv", -1, 2, 1, [0.0, 0.0])
+        assert ¬location.valid()
+        assert location.vertex_layout() ⊨ none
+    }
+
+    test "aligned negative and oversized draw intervals fail before addition" {
+        let _ g ← quad_geometry()
+        let _ negative ← data.Geometry {draw_range ← batch.DrawRange {start ← -3, count ← 3}} from g
+        let _ reversed ← data.Geometry {draw_range ← batch.DrawRange {start ← 0, count ← -3}} from g
+        let _ huge ← data.Geometry {draw_range ← batch.DrawRange {start ← 9223372036854775806, count ← 3}} from g
+        let _ bad_group ← data.Geometry {groups ← [batch.GeometryGroup {start ← 0, count ← -3, material_index ← 0}]} from g
+        let _ bad_slot ← data.Geometry {groups ← [batch.GeometryGroup {start ← 0, count ← 3, material_index ← -1}]} from g
+        assert negative.draw_command(1) ⊨ none
+        assert ¬reversed.valid()
+        assert ¬huge.valid()
+        assert bad_group.group_draw_commands(1) ⊨ none
+        assert ¬bad_slot.valid()
+        let _ ungrouped ← data.Geometry {groups ← empty} from g
+        let _ facts ← ungrouped.indexed_draw_batch_facts(1)
+        assert facts ⊭ none
+        assert facts.draw_count ≡ 0
+        assert facts.grouped_element_total ≡ 0
+        assert facts.total_payload_byte_count ≡ 168
+    }
+
+    test "nonfinite position data never reaches bounds or draw commands" {
+        let _ bad ← attribute.float32_attribute("position", 0, 3, 3, [0.0, 0.0, 0.0, 1.0, NaN, 0.0, 0.0, 1.0, ∞])
+        let _ g ← data.triangle_geometry(3, [bad], batch.DrawRange {start ← 0, count ← 3}, empty)
+        assert ¬g.valid()
+        assert g.bounding_box() ⊨ none
+        assert g.draw_command(1) ⊨ none
+    }
+
     test "indexed geometry publishes counts payloads and topology" {
         let data.Geometry geometry ← quad_geometry()
         let list<layout.VertexAttributeLayout> ∪ none layouts ← geometry.vertex_layouts()
