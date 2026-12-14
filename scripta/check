@@ -5,33 +5,36 @@
 # `faber test` on the package (the inline `+++ faber test` sections). It
 # prints one line per failing file and exits non-zero if anything is red.
 #
-# FABER_BIN picks the compiler; otherwise the sibling radix build is used.
+# Use FABER_BIN or the installed faber. --browser checks actual WebGPU playback.
+# --require-emission also requires the legacy stage and binding toolchain.
 # FABER_LIBRARY_HOME defaults to this repo's parent directory.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export FABER_LIBRARY_HOME="${FABER_LIBRARY_HOME:-$ROOT/..}"
 
-if [[ -z "${FABER_BIN:-}" ]]; then
-  for candidate in "$FABER_LIBRARY_HOME/radix/target/release/faber" \
-                   "$FABER_LIBRARY_HOME/radix/target/debug/faber"; do
-    if [[ -x "$candidate" ]]; then
-      FABER_BIN="$candidate"
-      break
-    fi
-  done
-fi
-if [[ -z "${FABER_BIN:-}" || ! -x "$FABER_BIN" ]]; then
-  echo "check: no faber binary; set FABER_BIN or build ../radix" >&2
-  exit 2
-fi
+browser=0
+require_emission=0
+for option in "$@"; do
+  case "$option" in
+    --browser) browser=1 ;;
+    --require-emission) require_emission=1 ;;
+    *) echo "usage: $0 [--browser] [--require-emission]" >&2; exit 2 ;;
+  esac
+done
 
-cd "$ROOT"
+FABER_BIN="$(command -v "${FABER_BIN:-faber}")" || {
+  echo "check: no faber binary; set FABER_BIN or install faber" >&2
+  exit 2
+}
+if [[ "$FABER_BIN" != /* ]]; then FABER_BIN="$PWD/$FABER_BIN"; fi
+export FABER_BIN
+cd "$ROOT" || exit 2
 status=0
 
 # The package check covers every module under src/ in one pass; test
 # sections are compiled by `faber test` below.
-if "$FABER_BIN" check . >/dev/null 2>&1; then
+if "$FABER_BIN" check --library-home "$FABER_LIBRARY_HOME" . >/dev/null 2>&1; then
   echo "check: faber check (library): green"
 else
   echo "check: faber check (library): red; run \`faber check .\` for details"
@@ -43,7 +46,7 @@ checked=0
 failed=0
 while IFS= read -r file; do
   checked=$((checked + 1))
-  if ! "$FABER_BIN" check "$file" >/dev/null 2>&1; then
+  if ! "$FABER_BIN" check --library-home "$FABER_LIBRARY_HOME" "$file" >/dev/null 2>&1; then
     echo "check: red: $file"
     failed=$((failed + 1))
     status=1
@@ -56,8 +59,8 @@ goldens=0
 golden_failed=0
 while IFS= read -r file; do
   goldens=$((goldens + 1))
-  summary="$("$FABER_BIN" corpus "$file" --target clif-jit 2>/dev/null | tail -n 1)"
-  if [[ "$summary" != *'"status":"pass"'* ]]; then
+  if ! summary="$("$FABER_BIN" corpus "$file" --target clif-jit 2>/dev/null | tail -n 1)" ||
+     [[ "$summary" != *'"status":"pass"'* ]]; then
     echo "check: red output: $file"
     golden_failed=$((golden_failed + 1))
     status=1
@@ -66,12 +69,11 @@ done < <(grep -rl --include='*.fab' '^+++ text stdout$' exempla | sort)
 
 echo "check: faber corpus (exempla output): $((goldens - golden_failed))/$goldens green"
 
-# Exempla that declare a graphics stage must emit WGSL, and naga (when it is
-# installed) must accept it. Emission needs a faber build with the wgsl-text
-# target (cargo feature `mir-wgsl`); without one the step is reported as
-# skipped, not green.
-wgsl_dir="$(mktemp -d)"
-trap 'rm -f "$wgsl_dir"/*.wgsl "$wgsl_dir"/*.err; rmdir "$wgsl_dir"' EXIT
+# Keep emitter verification distinct from validating the actual tracked shaders.
+# Missing optional tools are visible. An installed emitter that refuses a
+# shader is always a failure.
+mkdir -p "$ROOT/target" || exit 2
+wgsl_dir="$(mktemp -d "$ROOT/target/check.XXXXXXXX")" || exit 2
 have_naga=0
 command -v naga >/dev/null 2>&1 && have_naga=1
 stages=0
@@ -82,11 +84,13 @@ while IFS= read -r file; do
   out="$wgsl_dir/$stages.wgsl"
   err="$wgsl_dir/$stages.err"
   if ! "$FABER_BIN" emit --library-home "$FABER_LIBRARY_HOME" -t wgsl-text "$file" >"$out" 2>"$err"; then
-    if grep -q 'target_not_in_this_build' "$err"; then
+    if grep -q 'target_not_in_this_build' "$err" ||
+       grep -Fq 'unknown target `wgsl`: no executable `faber-emit-wgsl`' "$err"; then
       wgsl_skipped=1
       break
     fi
     echo "check: red wgsl: $file"
+    cat "$err" >&2
     stage_failed=$((stage_failed + 1))
     status=1
   elif [[ "$have_naga" -eq 1 ]] && ! naga "$out" >/dev/null 2>&1; then
@@ -97,7 +101,8 @@ while IFS= read -r file; do
 done < <(grep -rlE --include='*.fab' '^@ (Vertex|Fragment)$' exempla | sort)
 
 if [[ "$wgsl_skipped" -eq 1 ]]; then
-  echo "check: faber emit wgsl-text: skipped (this faber build has no wgsl-text target)"
+  echo "check: stage emission unavailable (no WGSL target or plugin)"
+  if [[ "$require_emission" -eq 1 ]]; then status=1; fi
 elif [[ "$have_naga" -eq 1 ]]; then
   echo "check: faber emit wgsl-text + naga: $((stages - stage_failed))/$stages green"
 else
@@ -108,14 +113,45 @@ fi
 # contracts) must verify. Skipped, like emission, without the wgsl-text target.
 if [[ "$wgsl_skipped" -eq 1 ]]; then
   echo "check: faber verify-library wgsl-text: skipped (this faber build has no wgsl-text target)"
-elif "$FABER_BIN" verify-library "$ROOT" --target wgsl-text >/dev/null 2>&1; then
-  echo "check: faber verify-library wgsl-text: green"
 else
-  echo "check: faber verify-library wgsl-text: red; run \`faber verify-library \"\$PWD\" --target wgsl-text\` for details"
+  verify=(library verify)
+  if ! "$FABER_BIN" library verify --help >/dev/null 2>&1; then
+    verify=(verify-library)
+  fi
+  if "$FABER_BIN" "${verify[@]}" "$ROOT" --target wgsl-text; then
+    echo "check: WGSL bindings verified"
+  else
+    echo "check: WGSL binding verification failed"
+    status=1
+  fi
+fi
+
+if [[ "$have_naga" -eq 1 ]]; then
+  for file in corpus/buenos-aires/city.wgsl corpus/webgl-animation-*/assets/*.wgsl host/public/generated/graphics.wgsl; do
+    if ! naga "$file" >/dev/null; then
+      echo "check: red WGSL validation: $file"
+      status=1
+    else
+      echo "check: Naga accepted $file"
+    fi
+  done
+else
+  echo "check: install naga to validate Triga shaders" >&2
   status=1
 fi
 
-if "$FABER_BIN" test . ; then
+demo=corpus/buenos-aires
+if ! "$FABER_BIN" check --library-home "$FABER_LIBRARY_HOME" "$demo/ciudad.fab" >/dev/null 2>&1 ||
+   ! python3 "$demo/build.py"; then
+  echo "check: Buenos Aires scene failed"
+  status=1
+elif [[ "$browser" -eq 1 ]]; then
+  node --check "$demo/player.js" && node "$demo/browser-check.cjs" || status=1
+else
+  echo "check: WebGPU playback skipped (add --browser)"
+fi
+
+if "$FABER_BIN" test --library-home "$FABER_LIBRARY_HOME" . ; then
   echo "check: faber test: green"
 else
   echo "check: faber test: red"
@@ -123,7 +159,7 @@ else
 fi
 
 if [[ "$status" -eq 0 ]]; then
-  echo "check: green"
+  echo "check: all executed checks passed"
 else
   echo "check: red"
 fi

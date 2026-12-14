@@ -183,18 +183,22 @@ scripta/       checks and the presenter driver
 
 ## Checks
 
-Run the library checks on Faber 1.37 from the root of a checkout named
-`triga`.
+From a checkout named `triga`, install Faber 1.37, Python 3.10+ and Naga.
+Set `FABER_BIN` to select another compiler. The driver checks the library,
+examples, expected output, standalone WGSL and scene build, then runs the
+package tests.
 
 ```bash
-faber check --library-home .. .
-faber test --library-home .. .
+./scripta/check
+./scripta/check --browser
 ```
 
-See the [Buenos Aires checks](corpus/buenos-aires/#verification) for shader
-validation and browser playback. The older `./scripta/check` and
-`./scripta/host` drivers also expect the original WGSL emission and
-reflection commands. That path requires a compatible toolchain.
+The [browser check](corpus/buenos-aires/#verification) needs Node, Playwright
+and Chrome with WebGPU. The driver also attempts stage emission and binding
+verification. A missing emitter is reported separately. Pass
+`--require-emission` to make its absence fatal. An installed emitter that
+rejects an example always fails the check. The older `./scripta/host` driver
+requires a compatible WGSL toolchain.
 
 ## License
 
