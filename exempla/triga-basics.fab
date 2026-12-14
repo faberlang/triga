@@ -34,7 +34,7 @@ main {
     # UnlitMaterial
     let _ unlit_color ← math.Color {r = 1.0, g = 0.5, b = 0.0}
     let basic.UnlitMaterial ∪ none unlit ← basic.basic_material("hello-voxel-unlit", unlit_color)
-    assert unlit not is none
+    assert unlit ⊭ none
     print unlit.color.g
 
     # Invalid material handling

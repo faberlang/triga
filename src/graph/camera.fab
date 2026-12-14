@@ -28,21 +28,21 @@ class PerspectiveCamera {
 
     fn projection_facts() → PerspectiveCameraProjectionFacts ∪ none {
         let matrix<f32, [4, 4]> ∪ none projection ← self.projection()
-        if projection is none then return null
+        if projection ⊨ none then return null
         return PerspectiveCameraProjectionFacts {fov_y_degrees = self.fov, aspect = self.aspect, near = self.near, far = self.far, projection_float_count = 16, x_scale = projection[[0, 0]], y_scale = projection[[1, 1]], depth_scale = projection[[2, 2]]}
     }
 
     fn view_projection(vector<f32, size 3> eye, vector<f32, size 3> target, vector<f32, size 3> up) → matrix<f32, [4, 4]> ∪ none {
         let matrix<f32, [4, 4]> ∪ none projection ← self.projection()
-        if projection is none then return null
+        if projection ⊨ none then return null
         let matrix<f32, [4, 4]> ∪ none view ← math.matrix_look_at(eye, target, up)
-        if view is none then return null
-        return projection · view
+        if view ⊨ none then return null
+        return projection ⋅ view
     }
 
     fn view_projection_facts(vector<f32, size 3> eye, vector<f32, size 3> target, vector<f32, size 3> up) → ViewProjectionFacts ∪ none {
         let matrix<f32, [4, 4]> ∪ none view_projection ← self.view_projection(eye, target, up)
-        if view_projection is none then return null
+        if view_projection ⊨ none then return null
         return ViewProjectionFacts {float_count = 16, x_scale = view_projection[[0, 0]], y_scale = view_projection[[1, 1]], depth_scale = view_projection[[2, 2]], view_translation_z = view_projection[[2, 3]]}
     }
 }
@@ -120,12 +120,12 @@ test "PerspectiveCamera emits a valid projection and projection facts" {
     assert cam.base.name ≡ "cam"
     assert cam.fov ≡ (90.0 ∷ f32)
     assert cam.aspect ≡ (2.0 ∷ f32)
-    assert projection_result not is none
+    assert projection_result ⊭ none
     assert projection[[3, 2]] ≡ (-1.0 ∷ f32)
 
     let camera.PerspectiveCameraProjectionFacts ∪ none facts_result ← cam.projection_facts()
     let camera.PerspectiveCameraProjectionFacts facts ← facts_result coalesce empty_projection_facts()
-    assert facts_result not is none
+    assert facts_result ⊭ none
     assert facts.fov_y_degrees ≡ (90.0 ∷ f32)
     assert facts.aspect ≡ (2.0 ∷ f32)
     assert facts.near ≡ (0.1 ∷ f32)
@@ -140,12 +140,12 @@ test "PerspectiveCamera emits view-projection output and facts" {
     let camera.PerspectiveCamera cam ← camera.PerspectiveCamera {base = base_camera("view-camera", 5.0), fov = 90.0, aspect = 2.0, near = 0.1, far = 100.0}
     let matrix<f32, [4, 4]> ∪ none view_projection_result ← cam.view_projection([0.0, 0.0, 5.0] ↦ vector<f32, size 3>, [0.0, 0.0, 0.0] ↦ vector<f32, size 3>, [0.0, 1.0, 0.0] ↦ vector<f32, size 3>)
     let matrix<f32, [4, 4]> view_projection ← view_projection_result coalesce math.matrix_identity()
-    assert view_projection_result not is none
+    assert view_projection_result ⊭ none
     assert view_projection[[3, 2]] ≡ (-1.0 ∷ f32)
 
     let camera.ViewProjectionFacts ∪ none facts_result ← cam.view_projection_facts([0.0, 0.0, 5.0] ↦ vector<f32, size 3>, [0.0, 0.0, 0.0] ↦ vector<f32, size 3>, [0.0, 1.0, 0.0] ↦ vector<f32, size 3>)
     let camera.ViewProjectionFacts facts ← facts_result coalesce empty_view_facts()
-    assert facts_result not is none
+    assert facts_result ⊭ none
     assert facts.float_count ≡ 16
     assert facts.x_scale.approx(0.5, TOLERANCE)
     assert facts.y_scale.approx(1.0, TOLERANCE)
@@ -170,16 +170,16 @@ test "PerspectiveCamera rejects invalid projection field ranges" {
     let camera.PerspectiveCamera bad_aspect ← camera.PerspectiveCamera {base = base_camera("bad-aspect", 0.0), fov = 50.0, aspect = 0.0, near = 0.1, far = 100.0}
     let camera.PerspectiveCamera bad_near ← camera.PerspectiveCamera {base = base_camera("bad-near", 0.0), fov = 50.0, aspect = 1.0, near = 0.0, far = 100.0}
     let camera.PerspectiveCamera bad_far ← camera.PerspectiveCamera {base = base_camera("bad-far", 0.0), fov = 50.0, aspect = 1.0, near = 100.0, far = 100.0}
-    assert bad_fov.projection() is none
-    assert bad_fov.projection_facts() is none
-    assert bad_aspect.projection() is none
-    assert bad_near.projection() is none
-    assert bad_far.projection() is none
+    assert bad_fov.projection() ⊨ none
+    assert bad_fov.projection_facts() ⊨ none
+    assert bad_aspect.projection() ⊨ none
+    assert bad_near.projection() ⊨ none
+    assert bad_far.projection() ⊨ none
 }
 
 test "PerspectiveCamera rejects degenerate view inputs" {
     let camera.PerspectiveCamera cam ← camera.PerspectiveCamera {base = base_camera("degenerate-view", 5.0), fov = 50.0, aspect = 1.0, near = 0.1, far = 100.0}
-    assert cam.view_projection([0.0, 0.0, 0.0] ↦ vector<f32, size 3>, [0.0, 0.0, 0.0] ↦ vector<f32, size 3>, [0.0, 1.0, 0.0] ↦ vector<f32, size 3>) is none
-    assert cam.view_projection([0.0, 0.0, 5.0] ↦ vector<f32, size 3>, [0.0, 0.0, 0.0] ↦ vector<f32, size 3>, [0.0, 0.0, 1.0] ↦ vector<f32, size 3>) is none
-    assert cam.view_projection_facts([0.0, 0.0, 0.0] ↦ vector<f32, size 3>, [0.0, 0.0, 0.0] ↦ vector<f32, size 3>, [0.0, 1.0, 0.0] ↦ vector<f32, size 3>) is none
+    assert cam.view_projection([0.0, 0.0, 0.0] ↦ vector<f32, size 3>, [0.0, 0.0, 0.0] ↦ vector<f32, size 3>, [0.0, 1.0, 0.0] ↦ vector<f32, size 3>) ⊨ none
+    assert cam.view_projection([0.0, 0.0, 5.0] ↦ vector<f32, size 3>, [0.0, 0.0, 0.0] ↦ vector<f32, size 3>, [0.0, 0.0, 1.0] ↦ vector<f32, size 3>) ⊨ none
+    assert cam.view_projection_facts([0.0, 0.0, 0.0] ↦ vector<f32, size 3>, [0.0, 0.0, 0.0] ↦ vector<f32, size 3>, [0.0, 1.0, 0.0] ↦ vector<f32, size 3>) ⊨ none
 }

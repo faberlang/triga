@@ -28,8 +28,8 @@ class FaceQuad {
 # `null` so callers can keep malformed voxel input out of geometry buffers.
 @ public
 fn face_code_unit_quad(int code, f32 x, f32 y, f32 z, f32 size) → FaceQuad ∪ none {
-    if not math.face_code_valid(code) then return null
-    if size ≤ 0.0 then return null
+    if ¬math.face_code_valid(code) then return null
+    if size ≼ 0.0 then return null
     let f32 x1 ← x + size
     let f32 y1 ← y + size
     let f32 z1 ← z + size
@@ -63,9 +63,9 @@ fn face_code_unit_quad(int code, f32 x, f32 y, f32 z, f32 size) → FaceQuad ∪
 @ public
 fn face_code_colored_quad_mesh_append(list<f32> positions, list<f32> colors, list<u32> indices, int code, f32 x, f32 y, f32 z, f32 size) → data.ColoredQuadMesh ∪ none {
     let FaceQuad ∪ none quad ← face_code_unit_quad(code, x, y, z, size)
-    if quad is none then return null
+    if quad ⊨ none then return null
     let math.Color ∪ none color ← math.face_code_color(code)
-    if color is none then return null
+    if color ⊨ none then return null
     return data.colored_quad_mesh_append(positions, colors, indices, quad.a, quad.b, quad.c, quad.d, color)
 }
 
@@ -78,7 +78,7 @@ import from "triga:geometry/data"
 describe "face quad builders" {
     test "negative X face publishes exact corners" {
         let face.FaceQuad ∪ none quad ← face.face_code_unit_quad(1, 10.0, 20.0, 30.0, 2.0)
-        assert quad not is none
+        assert quad ⊭ none
         assert quad.a[0] ≡ (10.0 ∷ f32)
         assert quad.a[1] ≡ (20.0 ∷ f32)
         assert quad.a[2] ≡ (30.0 ∷ f32)
@@ -89,15 +89,15 @@ describe "face quad builders" {
 
     test "all face codes preserve their orientation and winding" {
         let face.FaceQuad ∪ none positive_x ← face.face_code_unit_quad(2, 1.0, 2.0, 3.0, 4.0)
-        assert positive_x not is none
+        assert positive_x ⊭ none
         let face.FaceQuad ∪ none negative_y ← face.face_code_unit_quad(3, 1.0, 2.0, 3.0, 4.0)
-        assert negative_y not is none
+        assert negative_y ⊭ none
         let face.FaceQuad ∪ none positive_y ← face.face_code_unit_quad(4, 1.0, 2.0, 3.0, 4.0)
-        assert positive_y not is none
+        assert positive_y ⊭ none
         let face.FaceQuad ∪ none negative_z ← face.face_code_unit_quad(5, 1.0, 2.0, 3.0, 4.0)
-        assert negative_z not is none
+        assert negative_z ⊭ none
         let face.FaceQuad ∪ none positive_z ← face.face_code_unit_quad(6, 1.0, 2.0, 3.0, 4.0)
-        assert positive_z not is none
+        assert positive_z ⊭ none
         assert positive_x.a[0] ≡ (5.0 ∷ f32)
         assert positive_x.a[2] ≡ (7.0 ∷ f32)
         assert positive_x.d[2] ≡ (7.0 ∷ f32)
@@ -112,17 +112,17 @@ describe "face quad builders" {
     }
 
     test "invalid codes and non-positive sizes return absence" {
-        assert face.face_code_unit_quad(0, 0.0, 0.0, 0.0, 1.0) is none
-        assert face.face_code_unit_quad(7, 0.0, 0.0, 0.0, 1.0) is none
-        assert face.face_code_unit_quad(1, 0.0, 0.0, 0.0, 0.0) is none
-        assert face.face_code_unit_quad(1, 0.0, 0.0, 0.0, -1.0) is none
-        assert face.face_code_colored_quad_mesh_append(empty, empty, empty, 9, 0.0, 0.0, 0.0, 1.0) is none
-        assert face.face_code_colored_quad_mesh_append([0.0], empty, empty, 1, 0.0, 0.0, 0.0, 1.0) is none
+        assert face.face_code_unit_quad(0, 0.0, 0.0, 0.0, 1.0) ⊨ none
+        assert face.face_code_unit_quad(7, 0.0, 0.0, 0.0, 1.0) ⊨ none
+        assert face.face_code_unit_quad(1, 0.0, 0.0, 0.0, 0.0) ⊨ none
+        assert face.face_code_unit_quad(1, 0.0, 0.0, 0.0, -1.0) ⊨ none
+        assert face.face_code_colored_quad_mesh_append(empty, empty, empty, 9, 0.0, 0.0, 0.0, 1.0) ⊨ none
+        assert face.face_code_colored_quad_mesh_append([0.0], empty, empty, 1, 0.0, 0.0, 0.0, 1.0) ⊨ none
     }
 
     test "colored face append publishes exact position color and index arrays" {
         let data.ColoredQuadMesh ∪ none mesh ← face.face_code_colored_quad_mesh_append(empty, empty, empty, 6, 1.0, 2.0, 3.0, 2.0)
-        assert mesh not is none
+        assert mesh ⊭ none
         assert mesh.positions.length() ≡ 12
         assert mesh.colors.length() ≡ 12
         assert mesh.indices.length() ≡ 6
@@ -142,6 +142,6 @@ describe "face quad builders" {
         assert mesh.indices[4] ≡ (2 ∷ u32)
         assert mesh.indices[5] ≡ (3 ∷ u32)
         assert (mesh.face_count() coalesce 0) ≡ 1
-        assert mesh.geometry() not is none
+        assert mesh.geometry() ⊭ none
     }
 }

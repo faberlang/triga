@@ -13,7 +13,7 @@ main {
     # Affine transform chain: translate, scale, compose, apply
     let matrix<f32, [4, 4]> translation ← math.matrix_translation([5.0, -2.0, 3.0] ↦ vector<f32, size 3>)
     let matrix<f32, [4, 4]> scale ← math.matrix_scale([2.0, 3.0, 4.0] ↦ vector<f32, size 3>)
-    let matrix<f32, [4, 4]> world ← translation · scale
+    let matrix<f32, [4, 4]> world ← translation ⋅ scale
     let vector<f32, size 3> local ← [1.0, 2.0, -1.0] ↦ vector<f32, size 3>
     let vector<f32, size 3> transformed ← math.apply_point(world, local)
     print transformed[0]
@@ -24,7 +24,7 @@ main {
 
     # Affine inverse
     let matrix<f32, [4, 4]> ∪ none inverse ← math.affine_inverse(world)
-    if inverse is none {
+    if inverse ⊨ none {
         print 0.0
     } else {
         let vector<f32, size 3> round_trip ← math.apply_point(inverse, transformed)
@@ -70,7 +70,7 @@ main {
     let vector<f32, size 3> ray_point ← ray.point_at(3.0)
     print ray_point[0]
     let math.RayBoxHit ∪ none ray_box_hit ← ray.box_hit(shifted_bounds, 6.0)
-    assert ray_box_hit not is none
+    assert ray_box_hit ⊭ none
     print ray_box_hit.distance
 
     # Camera yaw-pitch facts
@@ -87,7 +87,7 @@ main {
     let math.Color warm ← math.Color {r = 1.0, g = 0.5, b = 0.25}
     let math.Color midpoint_color ← black.lerp(warm, 0.5)
     print midpoint_color.r
-    let matrix<f32, [4, 4]> transposed_translation ← translationᵀ
+    let matrix<f32, [4, 4]> transposed_translation ← translation⊺
 }
 
 +++ text stdout

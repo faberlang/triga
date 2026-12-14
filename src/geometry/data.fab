@@ -68,25 +68,25 @@ class ColoredQuadMesh {
 
     fn facts() → batch.VisibleFaceMeshFacts ∪ none {
         let int ∪ none face_count ← self.face_count()
-        if face_count is none then return null
+        if face_count ⊨ none then return null
         return batch.visible_face_mesh_facts(face_count)
     }
 
     fn draw_batch_facts(int instance_count) → batch.IndexedGeometryDrawBatchFacts ∪ none {
         let Geometry ∪ none geom ← self.geometry()
-        if geom is none then return null
+        if geom ⊨ none then return null
         return geom.indexed_draw_batch_facts(instance_count)
     }
 
     fn bounding_box() → bounds.BoundingBox ∪ none {
         let Geometry ∪ none geom ← self.geometry()
-        if geom is none then return null
+        if geom ⊨ none then return null
         return geom.bounding_box()
     }
 
     fn bounding_sphere() → bounds.BoundingSphere ∪ none {
         let Geometry ∪ none geom ← self.geometry()
-        if geom is none then return null
+        if geom ⊨ none then return null
         return geom.bounding_sphere()
     }
 }
@@ -112,13 +112,13 @@ class Geometry {
 
     fn valid() → bool {
         if self.vertex_count ≡ 0 then return false
-        if not self.attributes_valid() then return false
-        if not self.indices_valid() then return false
+        if ¬self.attributes_valid() then return false
+        if ¬self.indices_valid() then return false
         let int element_count ← self.element_count()
         if self.draw_range.count ≡ 0 then return false
         if self.draw_range.start + self.draw_range.count ≻ element_count then return false
-        if not topology_range_valid(self.topology, self.draw_range.start, self.draw_range.count) then return false
-        if not self.topology_valid() then return false
+        if ¬topology_range_valid(self.topology, self.draw_range.start, self.draw_range.count) then return false
+        if ¬self.topology_valid() then return false
         return self.groups_valid()
     }
 
@@ -126,12 +126,12 @@ class Geometry {
         mut bool has_position ← false
         for exclusive self.attributes.length() let i {
             let attribute.Attribute attr ← self.attributes[i]
-            if not attr.valid() then return false
+            if ¬attr.valid() then return false
             if attr.element_count ≢ self.vertex_count then return false
             if attr.name ≡ "position" {
                 has_position ← true
                 if attr.component_width ≢ 3 then return false
-                if attr.float32_values() is none then return false
+                if attr.float32_values() ⊨ none then return false
             }
             for exclusive i let j {
                 let attribute.Attribute previous ← self.attributes[j]
@@ -143,11 +143,11 @@ class Geometry {
     }
 
     fn indices_valid() → bool {
-        if not self.indexed then return self.indices.length() ≡ 0
+        if ¬self.indexed then return self.indices.length() ≡ 0
         if self.indices.length() ≡ 0 then return false
         for from self.indices let raw {
             let int index ↤ raw
-            if index ≥ self.vertex_count then return false
+            if index ≽ self.vertex_count then return false
         }
         return true
     }
@@ -158,7 +158,7 @@ class Geometry {
         for exclusive self.groups.length() let i {
             let batch.GeometryGroup group ← self.groups[i]
             if group.count ≡ 0 then return false
-            if not topology_range_valid(self.topology, group.start, group.count) then return false
+            if ¬topology_range_valid(self.topology, group.start, group.count) then return false
             if group.start ≺ previous_end then return false
             let int group_end ← group.start + group.count
             if group_end ≻ element_count then return false
@@ -185,49 +185,49 @@ class Geometry {
     # --- Element / vertex / index queries -------------------------------
 
     fn element_count() → int {
-        if not self.indexed then return self.vertex_count
+        if ¬self.indexed then return self.vertex_count
         return self.indices.length()
     }
 
     fn validated_vertex_count() → int ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         return self.vertex_count
     }
 
     fn index_count() → int ∪ none {
-        if not self.valid() then return null
-        if not self.indexed then return null
+        if ¬self.valid() then return null
+        if ¬self.indexed then return null
         return self.indices.length()
     }
 
     fn index_format_code() → int ∪ none {
-        if not self.valid() then return null
-        if not self.indexed then return null
+        if ¬self.valid() then return null
+        if ¬self.indexed then return null
         return 1
     }
 
     fn group_count() → int ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         return self.groups.length()
     }
 
     # --- Attribute payload byte counts ----------------------------------
 
     fn attribute_byte_count(string name) → int ∪ none {
-        if not self.valid() then return null
-        let attribute.Attribute ∪ none found ← self.attributes.find((attribute.Attribute attr) → bool ∴ attr.name ≡ name)
-        if found is none then return null
+        if ¬self.valid() then return null
+        let attribute.Attribute ∪ none found ← self.attributes.find((attribute.Attribute attr) capture → bool ∴ attr.name ≡ name)
+        if found ⊨ none then return null
         return found.scalar_count() * found.scalar_bytes()
     }
 
     fn attribute_scalar_count(string name) → int ∪ none {
-        if not self.valid() then return null
-        let attribute.Attribute ∪ none found ← self.attributes.find((attribute.Attribute attr) → bool ∴ attr.name ≡ name)
-        return found?.scalar_count()
+        if ¬self.valid() then return null
+        let attribute.Attribute ∪ none found ← self.attributes.find((attribute.Attribute attr) capture → bool ∴ attr.name ≡ name)
+        return found?scalar_count()
     }
 
     fn vertex_payload_byte_count() → int ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         mut int total ← 0
         for from self.attributes let attribute {
             total ← total + attribute.scalar_count() * attribute.scalar_bytes()
@@ -236,23 +236,23 @@ class Geometry {
     }
 
     fn index_payload_byte_count() → int ∪ none {
-        if not self.valid() then return null
-        if not self.indexed then return null
+        if ¬self.valid() then return null
+        if ¬self.indexed then return null
         return self.indices.length() * 4
     }
 
     fn payload_byte_count() → int ∪ none {
         let int ∪ none vertex_bytes ← self.vertex_payload_byte_count()
-        if vertex_bytes is none then return null
+        if vertex_bytes ⊨ none then return null
         let int ∪ none index_bytes ← self.index_payload_byte_count()
-        if index_bytes is none then return vertex_bytes
+        if index_bytes ⊨ none then return vertex_bytes
         return vertex_bytes + index_bytes
     }
 
     # --- Primitive counts -----------------------------------------------
 
     fn triangle_count() → int ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         match self.topology {
             case TriangleList {
             }
@@ -264,7 +264,7 @@ class Geometry {
     }
 
     fn line_count() → int ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         match self.topology {
             case LineList {
             }
@@ -278,33 +278,33 @@ class Geometry {
     # --- Draw commands ---------------------------------------------------
 
     fn draw_command(int instance_count) → batch.GeometryDrawCommand ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         if instance_count ≡ 0 then return null
         return batch.GeometryDrawCommand {indexed = self.indexed, element_count = self.draw_range.count, first_element = self.draw_range.start, base_vertex = 0, instance_count = instance_count, material_index = 0}
     }
 
     fn group_draw_command(int group_index, int instance_count) → batch.GeometryDrawCommand ∪ none {
-        if not self.valid() then return null
-        if group_index ≥ self.groups.length() then return null
+        if ¬self.valid() then return null
+        if group_index ≽ self.groups.length() then return null
         if instance_count ≡ 0 then return null
         let batch.GeometryGroup group ← self.groups[group_index]
         return batch.GeometryDrawCommand {indexed = self.indexed, element_count = group.count, first_element = group.start, base_vertex = 0, instance_count = instance_count, material_index = group.material_index}
     }
 
     fn group_draw_commands(int instance_count) → list<batch.GeometryDrawCommand> ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         if instance_count ≡ 0 then return null
         mut list<batch.GeometryDrawCommand> commands ← empty
         for exclusive self.groups.length() let i {
             let batch.GeometryDrawCommand ∪ none value ← self.group_draw_command(i, instance_count)
-            if value is none then return null
+            if value ⊨ none then return null
             commands.append(value)
         }
         return commands
     }
 
     fn group_element_total() → int ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         mut int total ← 0
         for from self.groups let group {
             total ← total + group.count
@@ -315,22 +315,22 @@ class Geometry {
     # --- Bounding volumes ------------------------------------------------
 
     fn bounding_box() → bounds.BoundingBox ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         let list<f32> positions ← self.position_values()
         let vector<f32, size 3> first ← vertex_position(positions, 0)
         mut vector<f32, size 3> low ← first
         mut vector<f32, size 3> high ← first
         for range 1 ‥ self.vertex_count let vertex {
             let vector<f32, size 3> point ← vertex_position(positions, vertex)
-            low ← low ⤓ point
-            high ← high ⤒ point
+            low ← low ⊓ point
+            high ← high ⊔ point
         }
         return bounds.BoundingBox {min_x = low[0], min_y = low[1], min_z = low[2], max_x = high[0], max_y = high[1], max_z = high[2]}
     }
 
     fn group_bounding_box(int group_index) → bounds.BoundingBox ∪ none {
-        if not self.valid() then return null
-        if group_index ≥ self.groups.length() then return null
+        if ¬self.valid() then return null
+        if group_index ≽ self.groups.length() then return null
         let batch.GeometryGroup group ← self.groups[group_index]
         let list<f32> positions ← self.position_values()
         let vector<f32, size 3> first ← vertex_position(positions, element_vertex(self, group.start))
@@ -338,33 +338,33 @@ class Geometry {
         mut vector<f32, size 3> high ← first
         for range (group.start + 1) ‥ (group.start + group.count) let element {
             let vector<f32, size 3> point ← vertex_position(positions, element_vertex(self, element))
-            low ← low ⤓ point
-            high ← high ⤒ point
+            low ← low ⊓ point
+            high ← high ⊔ point
         }
         return bounds.BoundingBox {min_x = low[0], min_y = low[1], min_z = low[2], max_x = high[0], max_y = high[1], max_z = high[2]}
     }
 
     fn bounding_sphere() → bounds.BoundingSphere ∪ none {
         let bounds.BoundingBox ∪ none bnd ← self.bounding_box()
-        if bnd is none then return null
+        if bnd ⊨ none then return null
         let vector<f32, size 3> center ← box_center(bnd)
         let list<f32> positions ← self.position_values()
         mut f32 radius ← 0.0
         for exclusive self.vertex_count let vertex {
-            radius ← radius ⤒ (vertex_position(positions, vertex) - center).norm()
+            radius ← radius ⊔ (vertex_position(positions, vertex) - center).norm()
         }
         return bounds.BoundingSphere {center_x = center[0], center_y = center[1], center_z = center[2], radius = radius}
     }
 
     fn group_bounding_sphere(int group_index) → bounds.BoundingSphere ∪ none {
         let bounds.BoundingBox ∪ none bnd ← self.group_bounding_box(group_index)
-        if bnd is none then return null
+        if bnd ⊨ none then return null
         let vector<f32, size 3> center ← box_center(bnd)
         let batch.GeometryGroup group ← self.groups[group_index]
         let list<f32> positions ← self.position_values()
         mut f32 radius ← 0.0
         for range group.start ‥ (group.start + group.count) let element {
-            radius ← radius ⤒ (vertex_position(positions, element_vertex(self, element)) - center).norm()
+            radius ← radius ⊔ (vertex_position(positions, element_vertex(self, element)) - center).norm()
         }
         return bounds.BoundingSphere {center_x = center[0], center_y = center[1], center_z = center[2], radius = radius}
     }
@@ -375,7 +375,7 @@ class Geometry {
     # three corners; the sums are then normalized. A vertex whose sum is zero
     # has no defined normal, so the whole projection is absent.
     fn vertex_normals() → attribute.Attribute ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         match self.topology {
             case TriangleList {
             }
@@ -413,7 +413,7 @@ class Geometry {
 
     fn planar_uvs() → attribute.Attribute ∪ none {
         let bounds.BoundingBox ∪ none bnd ← self.bounding_box()
-        if bnd is none then return null
+        if bnd ⊨ none then return null
         let f32 width ← bnd.max_x - bnd.min_x
         let f32 height ← bnd.max_y - bnd.min_y
         let f32 zero ← 0.0
@@ -434,7 +434,7 @@ class Geometry {
         for from self.attributes let attr {
             if attr.name ≡ "position" {
                 let list<f32> ∪ none values ← attr.float32_values()
-                if values not is none {
+                if values ⊭ none {
                     positions ← values
                 }
             }
@@ -443,70 +443,70 @@ class Geometry {
     }
 
     fn vertex_layout_at(int index) → layout.VertexAttributeLayout ∪ none {
-        if not self.valid() then return null
-        if index ≥ self.attributes.length() then return null
+        if ¬self.valid() then return null
+        if index ≽ self.attributes.length() then return null
         let attribute.Attribute attr ← self.attributes[index]
         return attr.vertex_layout()
     }
 
     fn topology_code() → int ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         return topology_code(self.topology)
     }
 
     fn vertex_layout_count() → int ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         return self.attributes.length()
     }
 
     fn vertex_layout_location(int index) → int ∪ none {
         let layout.VertexAttributeLayout ∪ none lay ← self.vertex_layout_at(index)
-        if lay is none then return null
+        if lay ⊨ none then return null
         return lay.shader_location
     }
 
     fn vertex_layout_source_name(int index) → string ∪ none {
         let layout.VertexAttributeLayout ∪ none lay ← self.vertex_layout_at(index)
-        if lay is none then return null
+        if lay ⊨ none then return null
         return lay.source_name
     }
 
     fn vertex_layout_format_code(int index) → int ∪ none {
         let layout.VertexAttributeLayout ∪ none lay ← self.vertex_layout_at(index)
-        if lay is none then return null
+        if lay ⊨ none then return null
         return layout.layout_format_code(lay)
     }
 
     fn vertex_layout_offset_bytes(int index) → int ∪ none {
         let layout.VertexAttributeLayout ∪ none lay ← self.vertex_layout_at(index)
-        if lay is none then return null
+        if lay ⊨ none then return null
         return lay.offset_bytes
     }
 
     fn vertex_layout_stride_bytes(int index) → int ∪ none {
         let layout.VertexAttributeLayout ∪ none lay ← self.vertex_layout_at(index)
-        if lay is none then return null
+        if lay ⊨ none then return null
         return lay.stride_bytes
     }
 
     fn vertex_layout_step_mode_code(int index) → int ∪ none {
         let layout.VertexAttributeLayout ∪ none lay ← self.vertex_layout_at(index)
-        if lay is none then return null
+        if lay ⊨ none then return null
         return layout.layout_step_mode_code(lay)
     }
 
     fn vertex_layout_matches(int index, string source_name, int shader_location, int format_code, int offset_bytes, int stride_bytes, int step_mode_code) → bool {
         let layout.VertexAttributeLayout ∪ none lay ← self.vertex_layout_at(index)
-        if lay is none then return false
+        if lay ⊨ none then return false
         return lay.source_name ≡ source_name and lay.shader_location ≡ shader_location and layout.layout_format_code(lay) ≡ format_code and lay.offset_bytes ≡ offset_bytes and lay.stride_bytes ≡ stride_bytes and layout.layout_step_mode_code(lay) ≡ step_mode_code
     }
 
     fn vertex_layouts() → list<layout.VertexAttributeLayout> ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
         mut list<layout.VertexAttributeLayout> layouts ← empty
         for from self.attributes let attr {
             let layout.VertexAttributeLayout ∪ none lay ← attr.vertex_layout()
-            if lay is none then return null
+            if lay ⊨ none then return null
             layouts.append(lay)
         }
         return layouts
@@ -515,30 +515,30 @@ class Geometry {
     # --- Batch facts -----------------------------------------------------
 
     fn indexed_draw_batch_facts(int instance_count) → batch.IndexedGeometryDrawBatchFacts ∪ none {
-        if not self.valid() then return null
-        if not self.indexed then return null
+        if ¬self.valid() then return null
+        if ¬self.indexed then return null
         if instance_count ≡ 0 then return null
         let list<batch.GeometryDrawCommand> ∪ none commands ← self.group_draw_commands(instance_count)
-        if commands is none then return null
+        if commands ⊨ none then return null
         let int ∪ none grouped_elements ← self.group_element_total()
-        if grouped_elements is none then return null
+        if grouped_elements ⊨ none then return null
         let int ∪ none vertex_bytes ← self.vertex_payload_byte_count()
-        if vertex_bytes is none then return null
+        if vertex_bytes ⊨ none then return null
         let int ∪ none index_bytes ← self.index_payload_byte_count()
-        if index_bytes is none then return null
+        if index_bytes ⊨ none then return null
         let int ∪ none total_bytes ← self.payload_byte_count()
-        if total_bytes is none then return null
+        if total_bytes ⊨ none then return null
         return batch.IndexedGeometryDrawBatchFacts {draw_count = commands.length(), grouped_element_total = grouped_elements, vertex_payload_byte_count = vertex_bytes, index_payload_byte_count = index_bytes, total_payload_byte_count = total_bytes}
     }
 
     fn line_draw_batch_facts(int instance_count) → batch.LineGeometryDrawBatchFacts ∪ none {
-        if not self.valid() then return null
-        if not self.indexed then return null
+        if ¬self.valid() then return null
+        if ¬self.indexed then return null
         if instance_count ≡ 0 then return null
         let int ∪ none line_count ← self.line_count()
-        if line_count is none then return null
+        if line_count ⊨ none then return null
         let batch.IndexedGeometryDrawBatchFacts ∪ none batch_facts ← self.indexed_draw_batch_facts(instance_count)
-        if batch_facts is none then return null
+        if batch_facts ⊨ none then return null
         return batch.LineGeometryDrawBatchFacts {draw_count = batch_facts.draw_count, line_count = line_count, grouped_element_total = batch_facts.grouped_element_total, vertex_payload_byte_count = batch_facts.vertex_payload_byte_count, index_payload_byte_count = batch_facts.index_payload_byte_count, total_payload_byte_count = batch_facts.total_payload_byte_count}
     }
 }
@@ -550,17 +550,17 @@ class Geometry {
 
 @ public
 fn indexed_triangle_geometry(int vertex_count, ref list<attribute.Attribute> attributes, list<u32> indices, batch.DrawRange draw_range, list<batch.GeometryGroup> groups) → Geometry {
-    return Geometry {topology = TriangleList(), vertex_count = vertex_count, attributes = attributes, indexed = true, indices = indices, draw_range = draw_range, groups = groups}
+    return Geometry {topology = variant TriangleList, vertex_count = vertex_count, attributes = attributes, indexed = true, indices = indices, draw_range = draw_range, groups = groups}
 }
 
 @ public
 fn triangle_geometry(int vertex_count, ref list<attribute.Attribute> attributes, batch.DrawRange draw_range, list<batch.GeometryGroup> groups) → Geometry {
-    return Geometry {topology = TriangleList(), vertex_count = vertex_count, attributes = attributes, indexed = false, indices = empty, draw_range = draw_range, groups = groups}
+    return Geometry {topology = variant TriangleList, vertex_count = vertex_count, attributes = attributes, indexed = false, indices = empty, draw_range = draw_range, groups = groups}
 }
 
 @ public
 fn line_geometry(int vertex_count, ref list<attribute.Attribute> attributes, list<u32> indices, batch.DrawRange draw_range, list<batch.GeometryGroup> groups) → Geometry {
-    return Geometry {topology = LineList(), vertex_count = vertex_count, attributes = attributes, indexed = true, indices = indices, draw_range = draw_range, groups = groups}
+    return Geometry {topology = variant LineList, vertex_count = vertex_count, attributes = attributes, indexed = true, indices = indices, draw_range = draw_range, groups = groups}
 }
 
 @ public
@@ -568,7 +568,7 @@ fn colored_indexed_geometry(int vertex_count, list<f32> positions, list<f32> col
     let attribute.Attribute position_attribute ← attribute.float32_attribute("position", 0, 3, vertex_count, positions)
     let attribute.Attribute color_attribute ← attribute.float32_attribute("color", 1, 3, vertex_count, colors)
     let Geometry geometry ← indexed_triangle_geometry(vertex_count, [position_attribute, color_attribute], indices, batch.DrawRange {start = 0, count = indices.length()}, [batch.GeometryGroup {start = 0, count = indices.length(), material_index = 0}])
-    if not geometry.valid() then return null
+    if ¬geometry.valid() then return null
     return geometry
 }
 
@@ -624,7 +624,7 @@ fn vertex_position(list<f32> positions, int vertex) → vector<f32, size 3> {
 # The vertex a draw element refers to: the element itself when the geometry is
 # not indexed, otherwise the index stored at that element.
 fn element_vertex(ref Geometry geometry, int element) → int {
-    if not geometry.indexed then return element
+    if ¬geometry.indexed then return element
     let int vertex ↤ geometry.indices[element]
     return vertex
 }
@@ -682,6 +682,7 @@ fn geometry_vertex_layout_matches(Geometry geo, int index, string source_name, i
 +++ faber test
 # Co-located package tests for Geometry, ColoredQuadMesh, topology,
 # bounds, normals, UVs, layouts, draw commands, and malformed buffers.
+import from "triga:shader_contract" let contract
 import from "triga:math"
 
 import from "triga:geometry/data"
@@ -703,14 +704,14 @@ fn quad_geometry() → data.Geometry {
 }
 
 fn within_relative(f32 actual, f32 expected, f32 tolerance) → bool {
-    return (actual - expected).abs() ≤ expected.abs() * tolerance
+    return (actual - expected).abs() ≼ expected.abs() * tolerance
 }
 
 describe "buffer geometry contracts" {
     test "indexed geometry publishes counts payloads and topology" {
         let data.Geometry geometry ← quad_geometry()
         let list<layout.VertexAttributeLayout> ∪ none layouts ← geometry.vertex_layouts()
-        assert layouts not is none
+        assert layouts ⊭ none
         assert geometry.valid()
         assert geometry.indexed
         assert geometry.element_count() ≡ 6
@@ -720,12 +721,12 @@ describe "buffer geometry contracts" {
         assert (geometry.group_count() coalesce 0) ≡ 2
         assert (geometry.attribute_byte_count("position") coalesce 0) ≡ 72
         assert (geometry.attribute_scalar_count("position") coalesce 0) ≡ 18
-        assert geometry.attribute_byte_count("missing") is none
+        assert geometry.attribute_byte_count("missing") ⊨ none
         assert (geometry.vertex_payload_byte_count() coalesce 0) ≡ 144
         assert (geometry.index_payload_byte_count() coalesce 0) ≡ 24
         assert (geometry.payload_byte_count() coalesce 0) ≡ 168
         assert (geometry.triangle_count() coalesce 0) ≡ 2
-        assert geometry.line_count() is none
+        assert geometry.line_count() ⊨ none
         assert (geometry.topology_code() coalesce 0) ≡ 1
         assert (geometry.vertex_layout_location(0) coalesce 0) ≡ 0
         assert (geometry.vertex_layout_location(1) coalesce 0) ≡ 1
@@ -735,11 +736,14 @@ describe "buffer geometry contracts" {
         assert (geometry.vertex_layout_stride_bytes(0) coalesce 0) ≡ 12
         assert (geometry.vertex_layout_step_mode_code(0) coalesce 0) ≡ 1
         assert geometry.vertex_layout_matches(0, "position", 0, 3, 0, 12, 1)
-        assert not geometry.vertex_layout_matches(0, "position", 0, 4, 0, 12, 1)
+        assert ¬geometry.vertex_layout_matches(0, "position", 0, 4, 0, 12, 1)
         assert layouts.length() ≡ 2
         assert layouts[0].source_name ≡ "position"
         assert layouts[1].source_name ≡ "color"
-        assert data.geometry_vertex_layout_matches(geometry, 1, "color", 1, 3, 0, 12, 1)
+        # Verify both the static color-slot contract and the actual geometry.
+        assert contract.vertex_layout_matches(0, 1, "color", 1, 3, 0, 12, 1, 2)
+        let bool color_matches ← data.geometry_vertex_layout_matches(geometry, 1, "color", 1, 3, 0, 12, 1)
+        assert color_matches
     }
 
     test "indexed geometry publishes groups draw commands and batch facts" {
@@ -747,32 +751,32 @@ describe "buffer geometry contracts" {
         let batch.GeometryDrawCommand ∪ none draw ← geometry.draw_command(3)
         let batch.GeometryDrawCommand ∪ none group_draw ← geometry.group_draw_command(1, 4)
         let list<batch.GeometryDrawCommand> ∪ none commands ← geometry.group_draw_commands(2)
-        assert commands not is none
+        assert commands ⊭ none
         let batch.IndexedGeometryDrawBatchFacts ∪ none facts ← geometry.indexed_draw_batch_facts(2)
-        assert draw not is none
+        assert draw ⊭ none
         assert draw.indexed
         assert draw.element_count ≡ 6
         assert draw.first_element ≡ 0
         assert draw.instance_count ≡ 3
-        assert group_draw not is none
+        assert group_draw ⊭ none
         assert group_draw.element_count ≡ 3
         assert group_draw.first_element ≡ 3
         assert group_draw.instance_count ≡ 4
         assert group_draw.material_index ≡ 7
-        assert geometry.group_draw_command(2, 1) is none
+        assert geometry.group_draw_command(2, 1) ⊨ none
         assert commands.length() ≡ 2
         assert commands[0].material_index ≡ 2
         assert commands[1].material_index ≡ 7
         assert (geometry.group_element_total() coalesce 0) ≡ 6
-        assert geometry.draw_command(0) is none
-        assert geometry.group_draw_commands(0) is none
-        assert facts not is none
+        assert geometry.draw_command(0) ⊨ none
+        assert geometry.group_draw_commands(0) ⊨ none
+        assert facts ⊭ none
         assert facts.draw_count ≡ 2
         assert facts.grouped_element_total ≡ 6
         assert facts.vertex_payload_byte_count ≡ 144
         assert facts.index_payload_byte_count ≡ 24
         assert facts.total_payload_byte_count ≡ 168
-        assert geometry.indexed_draw_batch_facts(0) is none
+        assert geometry.indexed_draw_batch_facts(0) ⊨ none
     }
 
     test "bounds normals and planar UVs preserve exact geometry facts" {
@@ -783,24 +787,24 @@ describe "buffer geometry contracts" {
         let bounds.BoundingBox ∪ none second_box ← geometry.group_bounding_box(1)
         let bounds.BoundingSphere ∪ none first_sphere ← geometry.group_bounding_sphere(0)
         let bounds.BoundingSphere ∪ none second_sphere ← geometry.group_bounding_sphere(1)
-        let list<f32> ∪ none normal_values ← geometry.vertex_normals()?.float32_values()
-        assert normal_values not is none
-        let list<f32> ∪ none uv_values ← geometry.planar_uvs()?.float32_values()
-        assert uv_values not is none
-        assert box not is none
+        let list<f32> ∪ none normal_values ← geometry.vertex_normals()?float32_values()
+        assert normal_values ⊭ none
+        let list<f32> ∪ none uv_values ← geometry.planar_uvs()?float32_values()
+        assert uv_values ⊭ none
+        assert box ⊭ none
         assert box.min_x ≡ (0.0 ∷ f32)
         assert box.min_y ≡ (0.0 ∷ f32)
         assert box.max_x ≡ (3.0 ∷ f32)
         assert box.max_y ≡ (3.0 ∷ f32)
-        assert first_box!.max_x ≡ (1.0 ∷ f32)
-        assert first_box!.max_y ≡ (1.0 ∷ f32)
-        assert second_box!.min_x ≡ (2.0 ∷ f32)
-        assert second_box!.min_y ≡ (2.0 ∷ f32)
-        assert geometry.group_bounding_box(2) is none
-        assert sphere!.center_x ≡ (1.5 ∷ f32)
-        assert sphere!.center_y ≡ (1.5 ∷ f32)
-        assert first_sphere!.center_x ≡ (0.5 ∷ f32)
-        assert second_sphere!.center_y ≡ (2.5 ∷ f32)
+        assert first_box!max_x ≡ (1.0 ∷ f32)
+        assert first_box!max_y ≡ (1.0 ∷ f32)
+        assert second_box!min_x ≡ (2.0 ∷ f32)
+        assert second_box!min_y ≡ (2.0 ∷ f32)
+        assert geometry.group_bounding_box(2) ⊨ none
+        assert sphere!center_x ≡ (1.5 ∷ f32)
+        assert sphere!center_y ≡ (1.5 ∷ f32)
+        assert first_sphere!center_x ≡ (0.5 ∷ f32)
+        assert second_sphere!center_y ≡ (2.5 ∷ f32)
         assert normal_values.length() ≡ 18
         assert normal_values[0] ≡ (0.0 ∷ f32)
         assert normal_values[1] ≡ (0.0 ∷ f32)
@@ -819,14 +823,14 @@ describe "buffer geometry contracts" {
         let data.Geometry triangles ← data.triangle_geometry(3, [position], batch.DrawRange {start = 0, count = 3}, empty)
         let batch.GeometryDrawCommand ∪ none triangle_draw ← triangles.draw_command(2)
         assert triangles.valid()
-        assert not triangles.indexed
+        assert ¬triangles.indexed
         assert triangles.element_count() ≡ 3
-        assert triangles.index_count() is none
-        assert triangles.index_format_code() is none
+        assert triangles.index_count() ⊨ none
+        assert triangles.index_format_code() ⊨ none
         assert (triangles.vertex_payload_byte_count() coalesce 0) ≡ 36
         assert (triangles.payload_byte_count() coalesce 0) ≡ 36
-        assert triangles.indexed_draw_batch_facts(1) is none
-        assert triangle_draw not is none
+        assert triangles.indexed_draw_batch_facts(1) ⊨ none
+        assert triangle_draw ⊭ none
         assert triangle_draw.indexed ≡ false
 
         let attribute.Attribute line_position ← attribute.float32_attribute("position", 0, 3, 4, [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 3.0, 0.0, 0.0])
@@ -834,10 +838,10 @@ describe "buffer geometry contracts" {
         let batch.LineGeometryDrawBatchFacts ∪ none line_facts ← lines.line_draw_batch_facts(2)
         assert lines.valid()
         assert (lines.line_count() coalesce 0) ≡ 2
-        assert lines.triangle_count() is none
+        assert lines.triangle_count() ⊨ none
         assert (lines.topology_code() coalesce 0) ≡ 2
-        assert lines.indexed_draw_batch_facts(1) not is none
-        assert line_facts not is none
+        assert lines.indexed_draw_batch_facts(1) ⊭ none
+        assert line_facts ⊭ none
         assert line_facts.draw_count ≡ 1
         assert line_facts.line_count ≡ 2
         assert line_facts.grouped_element_total ≡ 4
@@ -858,22 +862,22 @@ describe "buffer geometry contracts" {
         let data.Geometry bad_groups ← data.indexed_triangle_geometry(6, [position], [0, 1, 2, 3, 4, 5], batch.DrawRange {start = 0, count = 6}, [batch.GeometryGroup {start = 0, count = 3, material_index = 0}, batch.GeometryGroup {start = 2, count = 3, material_index = 1}])
         let data.Geometry duplicate_names ← data.indexed_triangle_geometry(6, [position, duplicate_name], [0, 1, 2, 3, 4, 5], batch.DrawRange {start = 0, count = 6}, empty)
         let data.Geometry duplicate_locations ← data.indexed_triangle_geometry(6, [position, duplicate_location], [0, 1, 2, 3, 4, 5], batch.DrawRange {start = 0, count = 6}, empty)
-        assert not short_geometry.valid()
-        assert not bad_index.valid()
-        assert not empty_index.valid()
-        assert not bad_range.valid()
-        assert not bad_groups.valid()
-        assert not duplicate_names.valid()
-        assert not duplicate_locations.valid()
-        assert short_geometry.bounding_box() is none
-        assert bad_index.draw_command(1) is none
-        assert data.colored_indexed_geometry(3, [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0], [], [0, 1, 2]) is none
-        assert data.colored_indexed_geometry(3, [], [1.0, 1.0, 1.0], [0, 1, 2]) is none
+        assert ¬short_geometry.valid()
+        assert ¬bad_index.valid()
+        assert ¬empty_index.valid()
+        assert ¬bad_range.valid()
+        assert ¬bad_groups.valid()
+        assert ¬duplicate_names.valid()
+        assert ¬duplicate_locations.valid()
+        assert short_geometry.bounding_box() ⊨ none
+        assert bad_index.draw_command(1) ⊨ none
+        assert data.colored_indexed_geometry(3, [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0], [], [0, 1, 2]) ⊨ none
+        assert data.colored_indexed_geometry(3, [], [1.0, 1.0, 1.0], [0, 1, 2]) ⊨ none
     }
 
     test "colored quad accumulation preserves exact topology and derived facts" {
         let data.ColoredQuadMesh ∪ none mesh ← data.colored_quad_mesh_append(empty, empty, empty, [0.0, 0.0, 0.0] ↦ vector<f32, size 3>, [2.0, 0.0, 0.0] ↦ vector<f32, size 3>, [2.0, 2.0, 0.0] ↦ vector<f32, size 3>, [0.0, 2.0, 0.0] ↦ vector<f32, size 3>, math.Color {r = 0.2, g = 0.4, b = 0.6})
-        assert mesh not is none
+        assert mesh ⊭ none
         let batch.VisibleFaceMeshFacts ∪ none mesh_facts ← mesh.facts()
         let data.Geometry ∪ none projected ← data.colored_indexed_geometry(4, mesh.positions, mesh.colors, mesh.indices)
         let data.Geometry geometry ← projected coalesce quad_geometry()
@@ -897,36 +901,36 @@ describe "buffer geometry contracts" {
         assert mesh.indices[4] ≡ (2 ∷ u32)
         assert mesh.indices[5] ≡ (3 ∷ u32)
         assert (mesh.face_count() coalesce 0) ≡ 1
-        assert projected not is none
-        assert mesh_facts not is none
+        assert projected ⊭ none
+        assert mesh_facts ⊭ none
         assert mesh_facts.face_count ≡ 1
         assert mesh_facts.vertex_count ≡ 4
         assert mesh_facts.index_count ≡ 6
         assert mesh_facts.triangle_count ≡ 2
         assert mesh_facts.total_payload_byte_count ≡ 120
-        assert draw_facts not is none
+        assert draw_facts ⊭ none
         assert draw_facts.draw_count ≡ 1
         assert draw_facts.grouped_element_total ≡ 6
-        assert mesh_box!.max_x ≡ (2.0 ∷ f32)
-        assert mesh_box!.max_y ≡ (2.0 ∷ f32)
-        assert mesh_sphere!.center_x ≡ (1.0 ∷ f32)
-        assert mesh_sphere!.center_y ≡ (1.0 ∷ f32)
-        assert geometry.indexed_draw_batch_facts(0) is none
+        assert mesh_box!max_x ≡ (2.0 ∷ f32)
+        assert mesh_box!max_y ≡ (2.0 ∷ f32)
+        assert mesh_sphere!center_x ≡ (1.0 ∷ f32)
+        assert mesh_sphere!center_y ≡ (1.0 ∷ f32)
+        assert geometry.indexed_draw_batch_facts(0) ⊨ none
     }
 
     test "colored quad and degenerate triangle malformed inputs stay absent" {
         let data.ColoredQuadMesh mismatch ← data.ColoredQuadMesh {positions = [0.0, 0.0, 0.0], colors = [], indices = []}
         let data.ColoredQuadMesh malformed_face ← data.ColoredQuadMesh {positions = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0], colors = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], indices = [0, 1, 2]}
-        assert mismatch.face_count() is none
-        assert mismatch.geometry() is none
-        assert malformed_face.face_count() is none
-        assert malformed_face.geometry() is none
+        assert mismatch.face_count() ⊨ none
+        assert mismatch.geometry() ⊨ none
+        assert malformed_face.face_count() ⊨ none
+        assert malformed_face.geometry() ⊨ none
 
         let attribute.Attribute position ← attribute.float32_attribute("position", 0, 3, 3, [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
         let data.Geometry degenerate ← data.triangle_geometry(3, [position], batch.DrawRange {start = 0, count = 3}, empty)
         assert degenerate.valid()
-        assert degenerate.vertex_normals() is none
-        assert degenerate.planar_uvs() is none
+        assert degenerate.vertex_normals() ⊨ none
+        assert degenerate.planar_uvs() ⊨ none
     }
 }
 
@@ -935,7 +939,7 @@ describe "geometry numerics at large coordinates" {
         let attribute.Attribute position ← attribute.float32_attribute("position", 0, 3, 3, [1000.0, 2000.0, 3000.0, 61000.0, 82000.0, 3000.0, 61000.0, 2000.0, 3000.0])
         let data.Geometry geometry ← data.triangle_geometry(3, [position], batch.DrawRange {start = 0, count = 3}, empty)
         let bounds.BoundingSphere ∪ none sphere ← geometry.bounding_sphere()
-        assert sphere not is none
+        assert sphere ⊭ none
         assert sphere.center_x ≡ (31000.0 ∷ f32)
         assert sphere.center_y ≡ (42000.0 ∷ f32)
         assert sphere.center_z ≡ (3000.0 ∷ f32)
@@ -946,7 +950,7 @@ describe "geometry numerics at large coordinates" {
         let attribute.Attribute position ← attribute.float32_attribute("position", 0, 3, 4, [0.0, 0.0, 0.0, 100000.0, 0.0, 0.0, 0.0, 100000.0, 0.0, 0.0, 0.0, 100000.0])
         let data.Geometry geometry ← data.indexed_triangle_geometry(4, [position], [0, 1, 2, 0, 2, 3], batch.DrawRange {start = 0, count = 6}, empty)
         let bounds.BoundingSphere ∪ none sphere ← geometry.bounding_sphere()
-        assert sphere not is none
+        assert sphere ⊭ none
         assert sphere.center_x ≡ (50000.0 ∷ f32)
         assert within_relative(sphere.radius, 86602.54, 0.00001)
     }
@@ -957,15 +961,15 @@ describe "geometry numerics at large coordinates" {
         let bounds.BoundingBox ∪ none far_box ← geometry.group_bounding_box(0)
         let bounds.BoundingSphere ∪ none far_sphere ← geometry.group_bounding_sphere(0)
         let bounds.BoundingSphere ∪ none near_sphere ← geometry.group_bounding_sphere(1)
-        assert far_box not is none
+        assert far_box ⊭ none
         assert far_box.min_x ≡ (20000.0 ∷ f32)
         assert far_box.max_y ≡ (110000.0 ∷ f32)
-        assert far_sphere not is none
+        assert far_sphere ⊭ none
         assert far_sphere.center_x ≡ (50000.0 ∷ f32)
         assert far_sphere.center_y ≡ (70000.0 ∷ f32)
         assert far_sphere.center_z ≡ (10000.0 ∷ f32)
         assert within_relative(far_sphere.radius, 50000.0, 0.00001)
-        assert near_sphere not is none
+        assert near_sphere ⊭ none
         assert near_sphere.center_x ≡ (0.5 ∷ f32)
         assert within_relative(near_sphere.radius, 0.70710677, 0.00001)
     }
@@ -973,8 +977,8 @@ describe "geometry numerics at large coordinates" {
     test "vertex normals are unit length for a large triangle" {
         let attribute.Attribute position ← attribute.float32_attribute("position", 0, 3, 3, [1000.0, 2000.0, 3000.0, 31000.0, 42000.0, 3000.0, 1000.0, 2000.0, 53000.0])
         let data.Geometry geometry ← data.triangle_geometry(3, [position], batch.DrawRange {start = 0, count = 3}, empty)
-        let list<f32> ∪ none values ← geometry.vertex_normals()?.float32_values()
-        assert values not is none
+        let list<f32> ∪ none values ← geometry.vertex_normals()?float32_values()
+        assert values ⊭ none
         assert values.length() ≡ 9
         for range 0 ‥ 3 let vertex {
             let f32 nx ← values[vertex * 3]
@@ -991,8 +995,8 @@ describe "geometry numerics at large coordinates" {
     test "vertex normals of an indexed large mesh are unit length at shared vertices" {
         let attribute.Attribute position ← attribute.float32_attribute("position", 0, 3, 4, [0.0, 0.0, 0.0, 100000.0, 0.0, 0.0, 100000.0, 100000.0, 0.0, 0.0, 100000.0, 0.0])
         let data.Geometry geometry ← data.indexed_triangle_geometry(4, [position], [0, 1, 2, 0, 2, 3], batch.DrawRange {start = 0, count = 6}, empty)
-        let list<f32> ∪ none values ← geometry.vertex_normals()?.float32_values()
-        assert values not is none
+        let list<f32> ∪ none values ← geometry.vertex_normals()?float32_values()
+        assert values ⊭ none
         assert values.length() ≡ 12
         for range 0 ‥ 4 let vertex {
             assert values[vertex * 3] ≡ (0.0 ∷ f32)
@@ -1003,7 +1007,7 @@ describe "geometry numerics at large coordinates" {
 
     test "quad accumulation keeps corner order and every component" {
         let data.ColoredQuadMesh ∪ none mesh ← data.colored_quad_mesh_append(empty, empty, empty, [1.0, 2.0, 3.0] ↦ vector<f32, size 3>, [4.0, 5.0, 6.0] ↦ vector<f32, size 3>, [7.0, 8.0, 9.0] ↦ vector<f32, size 3>, [10.0, 11.0, 12.0] ↦ vector<f32, size 3>, math.Color {r = 0.2, g = 0.4, b = 0.6})
-        assert mesh not is none
+        assert mesh ⊭ none
         let list<f32> expected ← [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0]
         assert mesh.positions ≡ expected
         assert mesh.colors.length() ≡ 12

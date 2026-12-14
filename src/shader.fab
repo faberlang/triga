@@ -18,13 +18,13 @@ locale = "en"
 
 # Marks a function as a vertex stage. Bound to WGSL `@vertex`.
 @ public
-@ annotation { target = functio }
+@ annotation { target = fn }
 class Vertex {
 }
 
 # Marks a function as a fragment stage. Bound to WGSL `@fragment`.
 @ public
-@ annotation { target = functio }
+@ annotation { target = fn }
 class Fragment {
 }
 
@@ -65,7 +65,7 @@ describe "shader resource types" {
     test "Texture2D and Sampler are constructible opaque handles" {
         let shader.Texture2D texture ← shader.Texture2D {}
         let shader.Sampler sampler ← shader.Sampler {}
-        assert texture is shader.Texture2D
-        assert sampler is shader.Sampler
+        assert texture ⊨ shader.Texture2D
+        assert sampler ⊨ shader.Sampler
     }
 }

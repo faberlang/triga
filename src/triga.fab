@@ -47,7 +47,9 @@ import from "triga:face"
 # The facade is an import map only. Leaf types remain owned by their leaf
 # modules, so this case proves discoverability without inventing re-exports.
 import from "triga:triga"
+import from "triga:math"
 
 test "triga facade is discoverable" {
-    assert true
+    let math.Box<size 3> box ← math.Box<size 3> {minima ↤ [0.0, 0.0, 0.0], maxima ↤ [1.0, 1.0, 1.0]}
+    assert math.box_valid(box)
 }

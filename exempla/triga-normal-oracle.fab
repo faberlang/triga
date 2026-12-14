@@ -39,7 +39,7 @@ import from "triga:primitives/basic"
 
 # True when |value| is within triga's numeric tolerance of zero.
 fn near_zero(f32 value) → bool {
-    return value.abs() ≤ 0.000001
+    return value.abs() ≼ 0.000001
 }
 
 # The interleaved scalar at a vertex (position/normal attributes are
@@ -71,17 +71,15 @@ fn declared_normal(list<f32> normals, int vertex_index) → vector<f32, size 3> 
 
 # The named float32 attribute payload (position/normal are Float32 streams).
 fn attribute_values(data.Geometry geometry, string name) → list<f32> {
-    mut int i ← 0
-    while i ≺ geometry.attributes.length() {
+    for exclusive geometry.attributes.length() let i {
         let attribute.Attribute attr ← geometry.attributes[i]
         if attr.name ≡ name {
             let list<f32> ∪ none values ← attr.float32_values()
-            if values not is none {
+            if values ⊭ none {
                 let list<f32> non_null ← values
                 return non_null
             }
         }
-        i ← i + 1
     }
     return empty
 }
@@ -89,8 +87,7 @@ fn attribute_values(data.Geometry geometry, string name) → list<f32> {
 # Dot-product invariant over a fan using the DECLARED cap normal: for the
 # planar cylinder caps the cap normal must be perpendicular to every edge.
 fn fan_declared_perpendicular(data.Geometry geometry, list<f32> positions, list<f32> normals, int fan_start, int fan_count) → bool {
-    mut int t ← 0
-    while t ≺ fan_count {
+    for exclusive fan_count let t {
         let int ia ↤ geometry.indices[fan_start + t * 3]
         let int ib ↤ geometry.indices[fan_start + t * 3 + 1]
         let int ic ↤ geometry.indices[fan_start + t * 3 + 2]
@@ -99,7 +96,6 @@ fn fan_declared_perpendicular(data.Geometry geometry, list<f32> positions, list<
         let vector<f32, size 3> c ← position_at(positions, ic)
         let vector<f32, size 3> normal ← declared_normal(normals, ia)
         if edges_perpendicular_to(normal, a, b, c) ≡ false then return false
-        t ← t + 1
     }
     return true
 }
@@ -108,8 +104,7 @@ fn fan_declared_perpendicular(data.Geometry geometry, list<f32> positions, list<
 # normal: for the curved sphere poles every pole triangle is well-formed
 # (its normal is perpendicular to its edges — non-degenerate fan).
 fn fan_geometric_perpendicular(data.Geometry geometry, list<f32> positions, int fan_start, int fan_count) → bool {
-    mut int t ← 0
-    while t ≺ fan_count {
+    for exclusive fan_count let t {
         let int ia ↤ geometry.indices[fan_start + t * 3]
         let int ib ↤ geometry.indices[fan_start + t * 3 + 1]
         let int ic ↤ geometry.indices[fan_start + t * 3 + 2]
@@ -118,7 +113,6 @@ fn fan_geometric_perpendicular(data.Geometry geometry, list<f32> positions, int 
         let vector<f32, size 3> c ← position_at(positions, ic)
         let vector<f32, size 3> normal ← triangle_normal(a, b, c)
         if edges_perpendicular_to(normal, a, b, c) ≡ false then return false
-        t ← t + 1
     }
     return true
 }
@@ -127,8 +121,7 @@ fn fan_geometric_perpendicular(data.Geometry geometry, list<f32> positions, int 
 # normal agrees with the declared vertex normal (dot > 0) — no inverted
 # triangles at the cap boundary.
 fn fan_oriented_outward(data.Geometry geometry, list<f32> positions, list<f32> normals, int fan_start, int fan_count) → bool {
-    mut int t ← 0
-    while t ≺ fan_count {
+    for exclusive fan_count let t {
         let int ia ↤ geometry.indices[fan_start + t * 3]
         let int ib ↤ geometry.indices[fan_start + t * 3 + 1]
         let int ic ↤ geometry.indices[fan_start + t * 3 + 2]
@@ -137,23 +130,30 @@ fn fan_oriented_outward(data.Geometry geometry, list<f32> positions, list<f32> n
         let vector<f32, size 3> c ← position_at(positions, ic)
         let vector<f32, size 3> geometric ← triangle_normal(a, b, c)
         let vector<f32, size 3> declared ← declared_normal(normals, ia)
-        if geometric.dot(declared) ≤ 0.0 then return false
-        t ← t + 1
+        if geometric.dot(declared) ≼ 0.0 then return false
     }
     return true
 }
 
 # --- probe ---------------------------------------------------------------
 
+fn check_unit_bounds(ref list<f32> points) {
+    let math.Box<size 3> bounds ← math.Box<size 3> {minima ↤ [-1.0,-1.0,-1.0], maxima ↤ [1.0,1.0,1.0]}
+    for exclusive (points.length() / 3) let i {
+        assert math.box_contains(bounds, position_at(points, i))
+    }
+}
+
 main {
     # Closed cylinder (radius 1, height 2): 96 indices — 16 side quads
     # (elements 0..47), 8 bottom-cap fan triangles (48..71), 8 top-cap fan
     # triangles (72..95).
     let data.Geometry ∪ none cylinder_opt ← basic.cylinder(1.0, 2.0)
-    if cylinder_opt is none {
+    if cylinder_opt ⊨ none {
         print false
     } else {
         let list<f32> cylinder_positions ← attribute_values(cylinder_opt, "position")
+        check_unit_bounds(cylinder_positions)
         let list<f32> cylinder_normals ← attribute_values(cylinder_opt, "normal")
 
         # Bottom cap: declared normal (0,-1,0) ⊥ cap edges; fan winds down.
@@ -170,10 +170,11 @@ main {
     # 32 middle-band triangles (24..119), 8 north-pole fan triangles
     # (120..143).
     let data.Geometry ∪ none sphere_opt ← basic.sphere(1.0)
-    if sphere_opt is none {
+    if sphere_opt ⊨ none {
         print false
     } else {
         let list<f32> sphere_positions ← attribute_values(sphere_opt, "position")
+        check_unit_bounds(sphere_positions)
         let list<f32> sphere_normals ← attribute_values(sphere_opt, "normal")
 
         # South pole: well-formed fan; fan winds outward (down).

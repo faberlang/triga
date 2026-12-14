@@ -16,6 +16,13 @@ one import path, and the exempla show the path from typed data to host-facing
 facts. Start with the short examples before opening the larger scene and
 shader contracts.
 
+## Fly over Buenos Aires
+
+[Triga Buenos Aires](corpus/buenos-aires/) is an interactive WebGPU flight
+from the river to the Obelisco. Build the offline player with Faber 1.37 and
+Python 3.10+ using `python3 corpus/buenos-aires/build.py`. Open
+`corpus/buenos-aires/dist/Buenos-Aires.html` in a WebGPU browser.
+
 ## Start here
 
 The smallest useful Triga program constructs a typed attribute and wraps it in
@@ -126,6 +133,11 @@ setup, resource allocation and presentation.
 
 ## Shader stages
 
+The shader contracts below describe the original WGSL pipeline. Faber 1.37
+uses an external WGSL emitter and rejects the old built-in target table.
+The binding file remains available as a reference. The Buenos Aires demo
+loads its own WGSL directly.
+
 A shader stage is an ordinary typed function marked with a `triga:shader`
 stage contract. Its parameters are the stage inputs and its return value is
 the output. Triga's WGSL bindings map `Vertex`, `Fragment` and `Position` to
@@ -158,7 +170,7 @@ run on the host. See [`exempla/shaders/`](exempla/shaders/).
 ## Layout
 
 ```text
-faber.toml     library manifest (provider, targets, WGSL bindings)
+faber.toml     library manifest (provider and build targets)
 cista.toml     package identity and version for the package-store tool
 src/           public `triga:*` modules
 exempla/       instructional programs
@@ -171,17 +183,18 @@ scripta/       checks and the presenter driver
 
 ## Checks
 
+Run the library checks on Faber 1.37 from the root of a checkout named
+`triga`.
+
 ```bash
-./scripta/check
+faber check --library-home .. .
+faber test --library-home .. .
 ```
 
-This runs `faber check` on the library and each exemplum, `faber corpus` on
-the exempla that carry expected output, `faber emit -t wgsl-text` plus `naga`
-on the exempla that declare shader stages, `faber verify-library` for the WGSL
-bindings, then `faber test` on the package. It uses `FABER_BIN` if set,
-otherwise a sibling `../radix` build. The WGSL steps need a faber built with
-the `mir-wgsl` feature; otherwise they report themselves as skipped. The presenter has its own driver: `./scripta/host check` and
-`./scripta/host serve` (see [`host/README.md`](host/README.md)).
+See the [Buenos Aires checks](corpus/buenos-aires/#verification) for shader
+validation and browser playback. The older `./scripta/check` and
+`./scripta/host` drivers also expect the original WGSL emission and
+reflection commands. That path requires a compatible toolchain.
 
 ## License
 

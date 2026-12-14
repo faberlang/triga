@@ -45,7 +45,7 @@ class Material {
     }
 
     fn side_code() → int ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
 
         return self.side
     }
@@ -63,7 +63,7 @@ class Material {
     }
 
     fn pipeline_facts() → MaterialPipelineFacts ∪ none {
-        if not self.valid() then return null
+        if ¬self.valid() then return null
 
         return MaterialPipelineFacts { side_code = self.side, depth_test_enabled = self.depth_test, depth_write_enabled = self.depth_write, transparent = self.transparent, alpha = self.opacity, alpha_test = self.alpha_test }
     }
@@ -125,14 +125,14 @@ test "base material construction preserves defaults and pipeline facts" {
     assert material.depth_enabled()
     assert material.depth_test_enabled()
     assert material.depth_write_enabled()
-    assert facts_result not is none
-    if facts_result not is none {
-        assert facts_result!.side_code ≡ 0
-        assert facts_result!.depth_test_enabled
-        assert facts_result!.depth_write_enabled
-        assert facts_result!.transparent ≡ false
-        assert facts_result!.alpha ≡ (1.0 ∷ f32)
-        assert facts_result!.alpha_test ≡ (0.0 ∷ f32)
+    assert facts_result ⊭ none
+    if facts_result ⊭ none {
+        assert facts_result!side_code ≡ 0
+        assert facts_result!depth_test_enabled
+        assert facts_result!depth_write_enabled
+        assert facts_result!transparent ≡ false
+        assert facts_result!alpha ≡ (1.0 ∷ f32)
+        assert facts_result!alpha_test ≡ (0.0 ∷ f32)
     }
 }
 
@@ -148,14 +148,14 @@ test "side and depth policies project into validated facts" {
     assert policy.depth_enabled() ≡ false
     assert policy.depth_test_enabled()
     assert policy.depth_write_enabled() ≡ false
-    assert facts_result not is none
-    if facts_result not is none {
-        assert facts_result!.side_code ≡ 1
-        assert facts_result!.depth_test_enabled
-        assert facts_result!.depth_write_enabled ≡ false
-        assert facts_result!.transparent
-        assert facts_result!.alpha ≡ (0.4 ∷ f32)
-        assert facts_result!.alpha_test ≡ (0.25 ∷ f32)
+    assert facts_result ⊭ none
+    if facts_result ⊭ none {
+        assert facts_result!side_code ≡ 1
+        assert facts_result!depth_test_enabled
+        assert facts_result!depth_write_enabled ≡ false
+        assert facts_result!transparent
+        assert facts_result!alpha ≡ (0.4 ∷ f32)
+        assert facts_result!alpha_test ≡ (0.25 ∷ f32)
     }
 
     assert double_sided.side ≡ (2 ∷ u32)
@@ -182,12 +182,12 @@ test "opacity alpha and unsupported side values fail closed" {
     assert opacity_high.valid() ≡ false
     assert alpha_low.valid() ≡ false
     assert alpha_high.valid() ≡ false
-    assert empty_name.side_code() is none
-    assert invalid_side.side_code() is none
-    assert opacity_low.pipeline_facts() is none
-    assert opacity_high.pipeline_facts() is none
-    assert alpha_low.pipeline_facts() is none
-    assert alpha_high.pipeline_facts() is none
+    assert empty_name.side_code() ⊨ none
+    assert invalid_side.side_code() ⊨ none
+    assert opacity_low.pipeline_facts() ⊨ none
+    assert opacity_high.pipeline_facts() ⊨ none
+    assert alpha_low.pipeline_facts() ⊨ none
+    assert alpha_high.pipeline_facts() ⊨ none
 }
 
 test "texture descriptor preserves its placeholder shape" {
@@ -196,6 +196,6 @@ test "texture descriptor preserves its placeholder shape" {
     assert descriptor.width ≡ (4 ∷ u32)
     assert descriptor.height ≡ (2 ∷ u32)
     assert descriptor.format ≡ "rgba8unorm"
-    assert descriptor.data is none
+    assert descriptor.data ⊨ none
     assert descriptor.generate_mipmaps
 }

@@ -1,0 +1,417 @@
++++ toml
+locale = "en"
+
++++ faber
+# Puerto Madero, local metres. X inland to river, Y up, Z along the docks to the south.
+import from "norma:console"
+import from "triga:math"
+import from "triga:geometry/data"
+import from "triga:primitives/basic"
+
+fn prototype(int key, data.Geometry ∪ none shape) {
+    assert shape ⊭ none
+    assert shape.valid()
+    let _ xyz ← shape.position_values()
+    assert xyz.length() ≡ shape.vertex_count * 3
+    console.out ⇇ "mesh § § §\n"(key, shape.vertex_count, shape.indices.length())
+    for from xyz let value {
+        console.out ⇇ "§ "(value)
+    }
+    console.out ⇇ "\n"
+    for from shape.indices let index {
+        console.out ⇇ "§ "(index)
+    }
+    console.out ⇇ "\n"
+}
+
+fn part(int mesh, f32 x, f32 y, f32 z, f32 width, f32 height, f32 depth, int color, int material, f32 shear, f32 taper, f32 yaw) {
+    console.out ⇇ "i § § § § § § § § § § § §\n"(mesh, x, y, z, color, width, height, depth, material, shear, taper, yaw)
+}
+
+fn box(f32 x, f32 y, f32 z, f32 w, f32 h, f32 d, int color, int surface) {
+    part(0, x, y, z, w, h, d, color, surface, 0.0, 0.0, 0.0)
+}
+
+fn noise(int key) → f32 {
+    let int n ← ((key + 1937) * 48271) % 65521
+    return (((n * n + 271 * n) % 65521) ↦ f32) / 65521.0
+}
+
+# Material numbers are shared with the fragment stage in city.wgsl.
+const int MATTE = 0
+const int STONE = 1
+const int GLASS = 2
+const int BRICK = 3
+const int LEAVES = 4
+const int LIGHT = 5
+const int CAR = 6
+const int WHITE = 0xfff7dd
+const int PAVING = 0xc5b8a9
+
+fn tree(f32 x, f32 z, f32 h, int key) {
+    let list<int> greens ← [0x427653, 0x6d9049, 0x38684e, 0x92a551, 0x2c6957, 0x638b56]
+    box(x, 2.0 + h * 0.25, z, 0.44, h * 0.5, 0.44, 0x635144, MATTE)
+    part(1, x, 2.0 + h * 0.69, z, h * 0.76, h * 0.83, h * 0.71, greens[key % 6], LEAVES, 0.0, 0.0, noise(key) * 3.0)
+}
+
+fn lantern(f32 x, f32 z) {
+    box(x, 4.2, z, 0.16, 4.8, 0.16, 0x344553, MATTE)
+    box(x, 6.8, z, 0.65, 0.62, 0.65, 0xffda82, LIGHT)
+}
+
+# Dique 3, the white inclined pylon and fan of stays.
+fn puente() {
+    box(0.0, 5.05, 0.0, 170.0, 1.5, 6.8, WHITE, MATTE)
+    box(0.0, 5.88, 0.0, 170.0, 0.22, 5.9, 0xbb865b, MATTE)
+    let list<f32> piers ← [-59.0, -34.0, 48.0, 68.0]
+    for from piers let x {
+        part(2, x, 2.3, 0.0, 4.4, 5.0, 4.4, PAVING, MATTE, 0.0, 0.0, 0.0)
+    }
+    let list<f32> rails ← [-3.2, 3.2]
+    for from rails let z {
+        box(0.0, 7.1, z, 170.0, 0.18, 0.17, WHITE, MATTE)
+        box(0.0, 5.6, z, 170.0, 0.16, 0.5, 0xffe1a6, LIGHT)
+        for exclusive 86 let i {
+            box(-85.0 + 2.0 * (i ↦ f32), 6.46, z, 0.1, 1.27, 0.12, WHITE, MATTE)
+        }
+    }
+    part(0, -51.5, 23.5, 0.0, 6.8, 39.0, 4.4, WHITE, MATTE, -33.0, 0.94, 0.0)
+    part(0, -39.0, 6.8, 0.0, 16.0, 6.0, 7.2, WHITE, MATTE, -4.0, 0.48, 0.0)
+    for exclusive 19 let i {
+        let f32 t ← (i ↦ f32) / 18.0
+        let f32 top ← -44.0 - 23.0 * t
+        let f32 end ← -23.0 + t * 69.0
+        let f32 rise ← 9.4 + t * 26.9
+        part(0, (top + end) * 0.5, 6.0 + rise * 0.5, 0.0, 0.31, rise, 0.21, WHITE, MATTE, top - end, 0.0, 0.0)
+    }
+    # Former cargo cranes on the west quay.
+    let list<f32> cranes ← [-247.0, -160.0, -93.0, 80.0, 210.0, 265.0]
+    for from cranes let z {
+        let list<f32> feet ← [-4.0, 4.0]
+        for from feet let dz {
+            let list<f32> legs ← [-4.0, 4.0]
+            for from legs let dx {
+                part(0, -94.0 + dx, 7.0, z + dz, 0.9, 10.0, 0.9, 0x334a51, MATTE, -dx, 0.0, 0.0)
+            }
+        }
+        box(-94.0, 13.0, z, 9.0, 3.5, 6.5, 0xcc5a33, MATTE)
+        box(-91.5, 16.0, z, 3.0, 3.0, 3.6, 0xe5a13a, GLASS)
+        part(0, -82.0, 23.0, z, 1.9, 18.0, 1.0, 0xeb8732, MATTE, 24.0, 0.46, 0.0)
+        part(0, -85.0, 24.0, z, 0.35, 16.0, 0.36, 0x404451, MATTE, 30.0, 0.0, 0.0)
+        box(-70.0, 23.0, z, 0.12, 18.0, 0.12, 0x293341, MATTE)
+    }
+}
+
+fn waterfront() {
+    # Four dock basins, access roads and quays.
+    box(-2560.0, 0.55, 0.0, 4956.0, 2.7, 7800.0, 0x55575b, MATTE)
+    box(334.0, 0.55, 0.0, 504.0, 2.7, 6400.0, 0x72736c, MATTE)
+    let list<f32> crossings ← [-1080.0, -325.0, 390.0, 1070.0, 1790.0]
+    for from crossings let z {
+        box(0.0, 2.8, z, 175.0, 1.7, 18.0, 0x898485, MATTE)
+        let list<f32> banks ← [-76.0, 76.0]
+        for from banks let x {
+            box(x, 0.7, z, 14.0, 3.8, 54.0, PAVING, MATTE)
+        }
+    }
+    let list<f32> quays ← [-1.0, 1.0]
+    for from quays let sign {
+        box(sign * 99.0, 1.05, 0.0, 34.0, 2.0, 5300.0, PAVING, MATTE)
+        box(sign * 82.0, 1.0, 0.0, 1.3, 2.5, 5300.0, 0xe7d9bb, MATTE)
+        for exclusive 154 let i {
+            let f32 z ← (i ↦ f32) * 15.0 - 1100.0
+            lantern(sign * 85.0, z)
+            if abs z ≻ 18.0 then tree(sign * 105.0, z, 7.0 + 6.0 * noise(i), i)
+        }
+    }
+    for exclusive 27 let i {
+        let f32 z ← (i ↦ f32) * 89.0 - 1157.0
+        if abs z ≻ 20.0 {
+            box(-133.0, 10.5, z, 34.0, 17.0, 77.0, 0xbd5c3d, BRICK)
+            box(-133.0, 19.2, z, 35.0, 0.7, 78.0, 0x473f42, MATTE)
+            let list<f32> slopes ← [-1.0, 1.0]
+            for from slopes let side {
+                part(0, -133.0 + side * 8.5, 21.0, z, 17.0, 3.6, 76.0, 0x734538, MATTE, -8.5 * side, 0.96, 0.0)
+            }
+            for exclusive 9 let bay {
+                box(-115.8, 10.6, z - 37.0 + (bay ↦ f32) * 9.25, 0.92, 17.4, 0.9, 0xe49765, MATTE)
+            }
+        }
+    }
+    # Towers, setbacks, service cores, balcony bands and roof beacons.
+    for exclusive 4 let row {
+        for exclusive 32 let i {
+            let int key ← row * 80 + i
+            let f32 x ← 153.0 + (row ↦ f32) * 104.0 + noise(key) * 14.0
+            let f32 z ← ((i ↦ f32) - 14.5) * 83.0
+            let f32 w ← 32.0 + noise(key + 10) * 24.0
+            mut f32 h ← 31.0 + 144.0 * noise(key + 29)
+            if row ≡ 0 or abs z ≺ 95.0 then h ← 19.0 + 21.0 * noise(key)
+            if z ≻ 120.0 and z ≺ 315.0 then h ← 18.0 + noise(key + 18) * 29.0
+            let list<int> tints ← [0x4c8795, 0x6a91ad, 0x4d7288, 0x729999, 0x6f8795]
+            box(x, 6.0, z, w + 12.0, 8.0, 63.0, 0xc8bfb5, STONE)
+            box(x, h * 0.5 + 8.0, z, w, h, 41.0, tints[key % 5], GLASS)
+            box(x, h + 8.6, z, w + 1.0, 1.3, 42.0, WHITE, MATTE)
+            box(x, h + 11.0, z, w * 0.54, 5.5, 21.0, 0xb6babc, MATTE)
+            if h ≻ 83.0 {
+                box(x, h + 19.0, z, 0.42, 13.0, 0.42, WHITE, MATTE)
+                box(x, h + 25.5, z, 1.25, 1.25, 1.25, 0xff4029, LIGHT)
+                let list<f32> edges ← [-1.0, 1.0]
+                for from edges let sign {
+                    box(x + sign * w * 0.48, h * 0.5 + 8.0, z, 3.0, h, 43.0, 0xdddcd4, MATTE)
+                }
+            }
+        }
+    }
+    puente()
+}
+
+fn reserve() {
+    # A broken line of wooded islands along the river, with open lagoons.
+    for exclusive 72 let i {
+        let f32 z ← (i ↦ f32) * 50.0 - 1575.0
+        let f32 shore ← 1390.0 + 185.0 * sin (z * 0.0031) - 95.0 * cos (z * 0.007)
+        let f32 lagoon ← 195.0 + 144.0 * cos (z * 0.004)
+        box(670.0, 0.65, z, 215.0, 2.8, 51.0, 0x84914b, MATTE)
+        let f32 edge ← 760.0 + lagoon
+        box((edge + shore) * 0.5, 0.45, z, shore - edge, 2.6, 52.0, 0x808645, MATTE)
+        for exclusive 191 let j {
+            let int key ← i * 200 + j
+            let f32 x ← 570.0 + noise(key) * (shore - 570.0)
+            if x ≺ 766.0 or x ≻ edge {
+                tree(x, z + noise(key + 390) * 50.0 - 25.0, 8.0 + noise(key + 80) * 21.0, key)
+            }
+        }
+    }
+}
+
+fn centro() {
+    let list<int> paints ← [0xe4c9a5,0xb7ae9e,0xc39372,0xe3d7c3,0x98a3a9,0xe0bda3,0x9d877d,0xc4b4a1]
+    # Simplified cadastral spacing. Avenida de Mayo is the open east-west corridor.
+    for exclusive 26 let col {
+        for exclusive 31 let row {
+            let f32 x ← -850.0 - 130.0 * (col ↦ f32)
+            let f32 z ← -45.0 + ((row ↦ f32) - 15.0) * 131.0
+            if col ≢ 5 and row ≢ 15 {
+                box(x, 2.01, z, 117.0, 0.4, 118.0, PAVING, MATTE)
+                for exclusive 9 let i {
+                    let int seed ← (col * 31 + row) * 9 + i
+                    let f32 px ← x + ((i % 3 ↦ f32) - 1.0) * 37.0
+                    let f32 pz ← z + (((i / 3) ↦ f32) - 1.0) * 37.0
+                    let f32 h ← 12.0 + 47.0 * noise(seed) + 16.0 * noise(seed + 21)
+                    box(px, h * 0.5 + 2.0, pz, 35.2, h, 35.5, paints[seed % 8], STONE)
+                    box(px, h + 2.3, pz, 36.5, 1.1, 36.5, 0xc5bfb4, MATTE)
+                    box(px + 4.0, h + 4.0, pz, 17.0, 4.0, 12.0, 0x91847b, MATTE)
+                }
+            }
+            if col ≡ 5 {
+                let list<f32> medians ← [-56.0, -22.0, 22.0, 56.0]
+                for from medians let dx {
+                    box(x + dx, 2.0, z, 9.0, 0.33, 106.0, 0x628750, MATTE)
+                    for exclusive 8 let k {
+                        let f32 tz ← z + 12.0 * (k ↦ f32) - 44.0
+                        if abs (tz + 638.0) ≻ 45.0 {
+                            tree(x + dx, tz, 7.0 + 6.0 * noise(k + row), k)
+                            lantern(x + dx + 3.9, tz)
+                        }
+                    }
+                }
+            }
+        }
+        if col ≢ 5 {
+            let list<f32> sidewalks ← [-1.0, 1.0]
+            for from sidewalks let side {
+                let f32 x ← -850.0 - 130.0 * (col ↦ f32)
+                for exclusive 4 let k {
+                    let f32 px ← x + 28.0 * (k ↦ f32) - 42.0
+                    let f32 h ← 23.0 + 17.0 * noise(k + col)
+                    box(px, 2.0 + h * 0.5, -45.0 + side * 39.0, 27.6, h, 47.0, paints[(col + k) % 8], STONE)
+                    let list<f32> floors ← [1.0, 0.86, 0.17]
+                    for from floors let band {
+                        box(px, h * band + 2.0, -45.0 + side * 39.0, 28.0, 1.2, 49.0, WHITE, MATTE)
+                    }
+                    tree(px, -45.0 + 12.0 * side, 8.0, k + col)
+                    lantern(px + 9.0, -45.0 + 11.0 * side)
+                }
+            }
+        }
+    }
+    avenida(paints)
+}
+
+fn avenida(ref list<int> paints) {
+    # Traffic on both avenues. The two directions use different headlamp colors.
+    for exclusive 144 let i {
+        let f32 side ← when i % 2 ≡ 0 then 1.0 else -1.0
+        let f32 x ← -1460.0 + ((i / 6) ↦ f32) * 27.5 + 17.0 * noise(i)
+        let f32 z ← -45.0 + side * (2.1 + ((i % 3) ↦ f32) * 2.85)
+        part(0, x, 2.85, z, 4.6, 1.62, 2.0, paints[i % 8], 9, 0.0, 0.0, side)
+    }
+    for exclusive 105 let i {
+        let f32 x ← -1450.0 + 6.2 * (i ↦ f32)
+        box(x, 1.98, -45.0, 3.1, 0.09, 0.21, 0xffd077, MATTE)
+    }
+    let list<f32> sides ← [-1.0, 1.0]
+    for from sides let side {
+        box(-1125.0, 2.0, -45.0 + side * 12.0, 665.0, 0.32, 5.0, PAVING, MATTE)
+        box(-221.0 + side * 29.0, 2.1, 0.0, 31.0, 0.42, 2800.0, 0x778457, MATTE)
+        for exclusive 160 let i {
+            let f32 z ← (i ↦ f32) * 17.0 - 1280.0
+            tree(-221.0 + side * 29.0, z, 12.0 + 9.0 * noise(i), i)
+            tree(242.0 + side * 51.0, z, 8.0 + 6.0 * noise(i), i)
+        }
+        for exclusive 6 let i {
+            let f32 x ← -1435.0 + 130.0 * (i ↦ f32)
+            for exclusive 8 let j {
+                box(x, 1.99, -45.0 + side * (0.7 + 1.2 * (j ↦ f32)), 4.0, 0.08, 0.62, WHITE, MATTE)
+            }
+        }
+        for exclusive 3 let lane {
+            for exclusive 280 let i {
+                let f32 offset ← 5.5 + (lane ↦ f32) * 4.5
+                let f32 z ← -1680.0 + 9.0 * (i ↦ f32)
+                if abs (z + 638.0) ≻ 95.0 {
+                    box(-1500.0 + side * offset, 1.99, z, 0.18, 0.1, 4.0, WHITE, MATTE)
+                    box(-1500.0 + side * (offset + 25.0), 1.99, z, 0.18, 0.1, 4.0, WHITE, MATTE)
+                }
+            }
+        }
+    }
+    for exclusive 360 let i {
+        let f32 side ← when i % 2 ≡ 0 then 1.0 else -1.0
+        let f32 lane ← 3.2 + (((i / 2) % 3) ↦ f32) * 4.5 + (((i / 6) % 2) ↦ f32) * 25.0
+        let f32 z ← ((i / 12) ↦ f32) * 80.0 + noise(i + 98) * 59.0 - 1800.0
+        part(0, -1500.0 + side * lane, 2.8, z, 2.1, 1.5, 4.8, paints[i % 8], CAR, 0.0, 0.0, side)
+    }
+    # Obelisco de Buenos Aires and the plaza at Corrientes.
+    part(2, -1500.0, 2.4, -638.0, 81.0, 1.1, 82.0, PAVING, MATTE, 0.0, 0.0, 0.0)
+    part(2, -1500.0, 3.1, -638.0, 62.0, 0.48, 63.0, 0x6c9346, MATTE, 0.0, 0.0, 0.0)
+    box(-1500.0, 3.6, -638.0, 15.0, 1.2, 15.0, WHITE, MATTE)
+    part(0, -1500.0, 33.9, -638.0, 7.0, 60.0, 7.0, WHITE, 7, 0.0, 0.51, 0.0)
+    part(0, -1500.0, 66.6, -638.0, 3.43, 5.5, 3.43, WHITE, 7, 0.0, 0.998, 0.0)
+    let list<f32> faces ← [-1.0, 1.0]
+    for from faces let side {
+        box(-1500.0 + side * 1.8, 62.1, -638.0, 0.24, 1.1, 0.77, 0x2b3439, MATTE)
+        box(-1500.0, 62.1, -638.0 + side * 1.8, 0.77, 1.1, 0.24, 0x2b3439, MATTE)
+    }
+}
+
+fn plaza() {
+    for exclusive 30 let row {
+        let f32 z ← (row ↦ f32) * 118.0 - 1697.0
+        if abs (z + 45.0) ≻ 130.0 {
+            for exclusive 4 let k {
+                let f32 h ← 21.0 + 69.0 * noise(row + k * 40)
+                box(-380.0 - 108.0 * (k ↦ f32), 2.0 + h * 0.5, z, 77.0, h, 86.0, 0xb7b8b3, STONE)
+            }
+        }
+    }
+    box(-495.0, 2.0, -45.0, 490.0, 0.42, 186.0, PAVING, MATTE)
+    let list<f32> lawns ← [-1.0, 1.0]
+    for from lawns let side {
+        box(-658.0, 2.3, -45.0 + side * 27.0, 201.0, 0.2, 38.0, 0x8ba650, MATTE)
+        box(-350.0, 2.3, -45.0 + side * 42.0, 140.0, 0.2, 59.0, 0x809745, MATTE)
+        for exclusive 29 let i {
+            tree(-775.0 + (i ↦ f32) * 18.0, -45.0 + side * 72.0, 12.0, i)
+        }
+    }
+    # Pirámide de Mayo, with a small stepped plinth.
+    box(-658.0, 2.85, -45.0, 12.0, 1.4, 12.0, WHITE, MATTE)
+    box(-658.0, 5.0, -45.0, 7.0, 3.2, 7.0, WHITE, MATTE)
+    part(0, -658.0, 12.5, -45.0, 3.8, 12.0, 3.8, WHITE, MATTE, 0.0, 0.69, 0.0)
+    # Casa Rosada. Two wings, projecting cornices, arcades and central arch.
+    let list<f32> wings ← [-1.0, 1.0]
+    for from wings let side {
+        let f32 z ← -45.0 + side * 34.0
+        box(-482.0, 13.7, z, 80.0, 23.0, 50.0, 0xec9281, STONE)
+        box(-482.0, 25.5, z, 82.0, 1.6, 51.0, 0xffc5a4, MATTE)
+        for exclusive 10 let i {
+            let f32 p ← z + (i ↦ f32) * 5.3 - 23.85
+            let list<f32> walls ← [-1.0, 1.0]
+            for from walls let wall {
+                box(-482.0 + wall * 40.4, 13.0, p, 1.1, 22.0, 1.0, 0xffc8ac, MATTE)
+            }
+        }
+        let list<f32> cornices ← [9.0, 17.0, 23.0]
+        for from cornices let y {
+            box(-482.0, y, z, 83.0, 0.83, 50.0, 0xffc4ad, MATTE)
+        }
+    }
+    for from wings let sign {
+        box(-482.0, 11.2, -45.0 + sign * 7.8, 81.0, 18.0, 3.1, 0xf4a088, MATTE)
+        box(-482.0, 20.0, -45.0 + sign * 52.0, 84.0, 20.0, 15.0, 0xe4907e, STONE)
+        box(-482.0, 30.2, -45.0 + sign * 52.0, 85.0, 1.0, 16.0, 0xffc7ac, MATTE)
+        box(-482.0, 26.8, -45.0 + sign * 31.0, 65.0, 2.4, 19.0, 0x9b7070, MATTE)
+        for exclusive 10 let j {
+            let f32 offset ← (j ↦ f32) * 0.62
+            let f32 h ← 6.2 - √(38.44 - offset * offset)
+            box(-482.0, 18.3 - h * 0.5, -45.0 + sign * offset, 81.0, h + 0.65, 0.74, 0xf4a088, MATTE)
+        }
+    }
+    box(-482.0, 23.0, -45.0, 81.0, 10.0, 19.0, 0xf8ac91, MATTE)
+    box(-482.0, 28.6, -45.0, 83.0, 1.7, 21.0, 0xffceb3, MATTE)
+    box(-452.0, 35.0, -45.0, 0.25, 14.0, 0.25, WHITE, MATTE)
+    for exclusive 3 let i {
+        let int tint ← when i ≡ 1 then WHITE else 0x72b9eb
+        box(-456.0, 38.4 + (i ↦ f32) * 1.36, -45.0, 8.0, 1.36, 0.24, tint, MATTE)
+    }
+}
+
+# Four seconds per spline segment. Hold the endpoints for a soft departure and arrival.
+fn spline(ref list<f32> keys, int k, int column, f32 t) → f32 {
+    let f32 a ← keys[k * 6 + column]
+    let f32 b ← keys[k * 6 + column + 6]
+    let f32 c ← keys[k * 6 + column + 12]
+    let f32 d ← keys[k * 6 + column + 18]
+    return b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))
+}
+
+fn flight() {
+    # Eye and target in the same world coordinates as the city.
+    let list<f32> keys ← [
+        2500.0,175.0,580.0,   60.0,86.0,0.0,
+        2500.0,175.0,580.0,   60.0,86.0,0.0,
+        1770.0,119.0,459.0,   180.0,52.0,0.0,
+        985.0,89.0,350.0,     150.0,55.0,0.0,
+        520.0,119.0,242.0,    54.0,25.0,40.0,
+        192.0,70.0,204.0,     0.0,12.0,0.0,
+        20.0,25.0,156.0,      -12.0,13.0,0.0,
+        -24.0,11.0,101.0,     -13.0,13.0,0.0,
+        -74.0,32.0,58.0,      -84.0,14.0,-75.0,
+        -191.0,73.0,24.0,     -369.0,18.0,-88.0,
+        -360.0,48.0,-17.0,    -502.0,16.0,-47.0,
+        -564.0,53.0,-45.0,    -840.0,8.0,-45.0,
+        -840.0,34.0,-45.0,    -1150.0,19.0,-45.0,
+        -1180.0,22.0,-45.0,   -1480.0,15.0,-45.0,
+        -1466.0,57.0,-59.0,   -1510.0,24.0,-221.0,
+        -1500.0,46.0,-297.0,  -1500.0,27.0,-638.0,
+        -1522.0,32.0,-528.0,  -1500.0,35.0,-638.0,
+        -1580.0,88.0,-608.0,  -1500.0,37.0,-638.0,
+        -1534.0,103.0,-739.0,  -1500.0,31.0,-638.0,
+        -1375.0,161.0,-780.0, -1500.0,33.0,-638.0,
+        -1050.0,347.0,-570.0, -1580.0,2.0,-638.0,
+        -450.0,585.0,-324.0,  -1630.0,0.0,-638.0,
+        -450.0,585.0,-324.0,  -1630.0,0.0,-638.0
+    ]
+    for exclusive (keys.length() / 6 - 3) let k {
+        for exclusive 120 let j {
+            let f32 t ← (j ↦ f32) / 120.0
+            let vf32[3] eye ↤ [spline(keys,k,0,t), spline(keys,k,1,t), spline(keys,k,2,t)]
+            let vf32[3] look ↤ [spline(keys,k,3,t), spline(keys,k,4,t), spline(keys,k,5,t)]
+            let _ view ← math.matrix_look_at(eye, look, [0.0,1.0,0.0] ↦ vf32[3])
+            assert view ⊭ none
+            console.out ⇇ "v § § § § § § §\n"(eye[0],eye[1],eye[2],-view[[2,0]],-view[[2,1]],-view[[2,2]],(look - eye).norm())
+        }
+    }
+}
+
+main {
+    prototype(0, basic.box(1.0, 1.0, 1.0))
+    prototype(1, basic.sphere(0.5))
+    prototype(2, basic.cylinder(0.5, 1.0))
+    waterfront()
+    reserve()
+    centro()
+    plaza()
+    flight()
+}
