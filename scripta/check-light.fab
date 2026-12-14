@@ -1,0 +1,55 @@
++++ toml
+locale = "en"
+
++++ faber
+# One pixel looking squarely at a diffuse wall. Independent midpoint quadrature
+# of the area-light integral at the origin. The wall normal is +Z and the lamp
+# normal is -Y, so the geometry term is z / (1 + x² + z²)². In each channel
+# emitted radiance times wall albedo is one.
+import from "norma:console"
+import from "triga:transport"
+
+fn reference() → f64 {
+    let f64 step_size ← 0.5 / 128.0
+    mut f64 sum ← 0.0
+    for exclusive 128 let i {
+        for exclusive 128 let j {
+            let f64 x ← -0.25 + ((i ↦ f64) + 0.5) * step_size
+            let f64 z ← 0.25 + ((j ↦ f64) + 0.5) * step_size
+            let f64 d ← 1.0 + x * x + z * z
+            sum ← sum + z / (d * d)
+        }
+    }
+    return sum * step_size * step_size / 3.141592653589793
+}
+
+main {
+    let _ shot ← transport.AreaShot { eye ↤ [0.0, 0.0, 1.0], tan_half_fov ← 0.00001, lamp ↤ [0.0, 1.0, 0.5],
+        span ↤ [0.5, 0.5], emission ↤ [2.0, 4.0, 8.0] }
+    let _ wall ← transport.DiffuseBox { center ↤ [0.0, 0.0, -0.125], half_extent ↤ [1.0, 1.0, 0.125], yaw ← 0.0,
+        albedo ↤ [0.5, 0.25, 0.125] }
+    let list<transport.DiffuseBox> objects ← [wall]
+    mut tf32[1, 11] boxes ← tf32[1, 11] {}
+    mut tf32[1, 1] r ← tf32[1, 1] {}
+    mut tf32[1, 1] g ← tf32[1, 1] {}
+    mut tf32[1, 1] b ← tf32[1, 1] {}
+    do {
+        transport.pack_boxes(objects, mut boxes)
+        let _ frame ← shot.pack()
+        transport.integrate(boxes, mut r, mut g, mut b, frame, 0, 2048, 1)
+        transport.integrate(boxes, mut r, mut g, mut b, frame, 2048, 2048, 1)
+        let f64 exact ← reference()
+        let f64 observed ← (r[[0, 0]] ↦ f64) / 4096.0
+        console.out ⇇ "Area integral §, sampled §\n"(exact, observed)
+        assert abs(observed - exact) ≺ 0.015 * exact
+        assert r[[0, 0]] ≡ g[[0, 0]] and r[[0, 0]] ≡ b[[0, 0]]
+        mut tf32[1, 1] full_r ← tf32[1, 1] {}
+        mut tf32[1, 1] full_g ← tf32[1, 1] {}
+        mut tf32[1, 1] full_b ← tf32[1, 1] {}
+        transport.integrate(boxes, mut full_r, mut full_g, mut full_b, frame, 0, 4096, 1)
+        assert abs(full_r[[0, 0]] - r[[0, 0]]) ≺ 0.0001 * r[[0, 0]]
+    }
+    catch err {
+        panic err
+    }
+}

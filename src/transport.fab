@@ -1,0 +1,325 @@
++++ toml
+locale = "en"
+
++++ faber
+# Device-side diffuse transport for boxes rotated about the vertical axis.
+# Public import: triga:transport
+
+# Scene coordinates are in metres. Positive yaw rotates +X toward +Z.
+@ public
+class DiffuseBox {
+    let vf32[3] center
+    let vf32[3] half_extent
+    let f32 yaw
+    let vf32[3] albedo
+
+    fn valid() → bool {
+        if ¬ self.yaw.finite() then return false
+        for exclusive 3 let i {
+            if ¬ self.center[i].finite() then return false
+            if ¬ self.half_extent[i].finite() or self.half_extent[i] ≼ 0.0 then return false
+            if ¬ (self.albedo[i] ≽ 0.0 and self.albedo[i] ≼ 1.0) then return false
+        }
+        return true
+    }
+}
+
+# One row per opaque box. Compute the rotation once per box, outside ray loops.
+@ public
+fn pack_boxes<size B>(ref list<DiffuseBox> objects, mut tf32[B, 11] boxes) → void ⇥ string {
+    if B ≡ 0 or B ≻ 65536 or objects.length() ≢ B then throw "invalid box count"
+    for from objects let object {
+        if ¬ object.valid() then throw "invalid diffuse box"
+    }
+    for from objects at [i] let object {
+        for exclusive 3 let j {
+            boxes[[i, j]] ← object.center[j]
+            boxes[[i, j + 3]] ← object.half_extent[j]
+            boxes[[i, j + 8]] ← object.albedo[j]
+        }
+        boxes[[i, 6]] ← cos object.yaw
+        boxes[[i, 7]] ← sin object.yaw
+    }
+}
+
+# Square film, pinhole facing -Z with +Y up. Lamp faces down toward -Y.
+@ public
+class AreaShot {
+    let vf32[3] eye
+    let f32 tan_half_fov
+    let vf32[3] lamp
+    let vf32[2] span
+    let vf32[3] emission
+
+    fn valid() → bool {
+        if ¬ self.tan_half_fov.finite() or self.tan_half_fov ≼ 0.0 then return false
+        for exclusive 2 let i {
+            if ¬ self.span[i].finite() or self.span[i] ≼ 0.0 then return false
+        }
+        for exclusive 3 let i {
+            if ¬ self.eye[i].finite() or ¬ self.lamp[i].finite() then return false
+            if ¬ self.emission[i].finite() or self.emission[i] ≺ 0.0 then return false
+        }
+        return true
+    }
+
+    fn pack() → tensor<f32, [12]> ⇥ string {
+        if ¬ self.valid() then throw "invalid camera or emitter"
+        let list<f32> values ← [self.eye[0], self.eye[1], self.eye[2], self.tan_half_fov, self.lamp[0],
+            self.lamp[1], self.lamp[2], self.span[0], self.span[1], self.emission[0], self.emission[1],
+            self.emission[2]]
+        return values ↦ tensor<f32, [12]>
+    }
+}
+
+kernel vec(f32 x, f32 y, f32 z) → vf32[3] {
+    return [x, y, z] ↦ vector<f32, [3]>
+}
+
+kernel unit(vf32[3] v) → vf32[3] {
+    return v / √ (v ⋅ v)
+}
+
+# Local slab interval. Parallel rays inside a slab impose no bound.
+kernel slab(f32 origin, f32 direction, f32 half_extent) → vf32[2] {
+    if abs direction ≺ 0.0000001 {
+        if abs origin ≻ half_extent then return [1.0, -1.0] ↦ vector<f32, [2]>
+        return [-1.0e20, 1.0e20] ↦ vector<f32, [2]>
+    }
+    let f32 a ← (-half_extent - origin) / direction
+    let f32 b ← (half_extent - origin) / direction
+    if a ≺ b then return [a, b] ↦ vector<f32, [2]>
+    return [b, a] ↦ vector<f32, [2]>
+}
+
+# Return outward world normal and entry distance. Negative w denotes a miss.
+kernel hit(vf32[3] origin, vf32[3] direction, vf32[3] center, vf32[3] half_extent, f32 c, f32 s) → vf32[4] {
+    let _ p ← origin - center
+    let f32 dx ← c * direction[0] + s * direction[2]
+    let f32 dz ← c * direction[2] - s * direction[0]
+    let _ x ← slab(c * p[0] + s * p[2], dx, half_extent[0])
+    let _ y ← slab(p[1], direction[1], half_extent[1])
+    let _ z ← slab(c * p[2] - s * p[0], dz, half_extent[2])
+    let f32 near ← x[0] ⊔ y[0] ⊔ z[0]
+    let f32 far ← x[1] ⊓ y[1] ⊓ z[1]
+    if near ≼ 0.00001 or near ≻ far then return [0.0, 0.0, 0.0, -1.0] ↦ vector<f32, [4]>
+    if near ≡ x[0] {
+        let f32 sign ← when dx ≺ 0.0 then 1.0 else -1.0
+        return [c * sign, 0.0, s * sign, near] ↦ vector<f32, [4]>
+    }
+    if near ≡ y[0] {
+        let f32 sign ← when direction[1] ≺ 0.0 then 1.0 else -1.0
+        return [0.0, sign, 0.0, near] ↦ vector<f32, [4]>
+    }
+    let f32 sign ← when dz ≺ 0.0 then 1.0 else -1.0
+    return [-s * sign, 0.0, c * sign, near] ↦ vector<f32, [4]>
+}
+
+# Counter-based samples. No device-local RNG state or scheduling dependence.
+kernel random_unit(u32 pixel, u32 sample, u32 dimension) → f32 {
+    let wrapping<u32> x ← (pixel ↦ wrapping<u32>) * 2654435761 + (sample ↦ wrapping<u32>) * 668265263 + (dimension ↦
+        wrapping<u32>) * 374761393 + 12345
+    let _ a ← x ↦ u32
+    let u32 b ← a ⊻ (a ⇒ 16 ∷ u32)
+    let wrapping<u32> y ← (b ↦ wrapping<u32>) * 2246822519
+    let _ c ← y ↦ u32
+    let u32 d ← c ⊻ (c ⇒ 13 ∷ u32)
+    let wrapping<u32> z ← (d ↦ wrapping<u32>) * 3266489917
+    let _ h ← z ↦ u32
+    let u32 bits ← (h ⊻ (h ⇒ 16 ∷ u32)) ⇒ 9 ∷ u32
+    return ((bits ↦ f32) + 0.5) * 0.00000011920928955078125
+}
+
+kernel hemisphere(vf32[3] n, f32 u, f32 v) → vf32[3] {
+    let f32 angle ← 6.28318530718 * u
+    let f32 r ← √ v
+    mut _ helper ← vec(0.0, 1.0, 0.0)
+    if abs n[1] ≻ 0.9 {
+        helper ← vec(1.0, 0.0, 0.0)
+    }
+    let _ tangent ← unit(helper × n)
+    let _ bitangent ← n × tangent
+    return tangent * (r * cos angle) + bitangent * (r * sin angle) + n * √ (1.0 - v)
+}
+
+# Only primary rays add the directly visible light. Diffuse paths sample the
+# emitter explicitly at each vertex, so hitting it a second way terminates.
+kernel sees_lamp(vf32[3] origin, vf32[3] direction, vf32[3] lamp, vf32[2] span, f32 nearest) → bool {
+    if direction[1] ≼ 0.000001 then return false
+    let f32 t ← (lamp[1] - origin[1]) / direction[1]
+    if t ≼ 0.0 or t ≽ nearest then return false
+    let _ off ← origin + direction * t - lamp
+    return abs off[0] ≼ span[0] * 0.5 and abs off[2] ≼ span[1] * 0.5
+}
+
+# Leave headroom for a whole batch in the signed sample counter.
+kernel sample_range_valid(i32 first, i32 count) → bool {
+    if count ≼ 0 or count ≻ 65536 then return false
+    return first ≽ 0 and first ≼ 2147483647 - count
+}
+
+# Accumulate a deterministic sample range into three linear radiance planes.
+# The pinhole looks along -Z. Field is the tangent of the vertical half-angle.
+@ public
+kernel integrate<size B, size N>(tf32[B, 11] boxes, mut tf32[N, N] red, mut tf32[N, N] green, mut tf32[N, N] blue,
+    tf32[12] setup, i32 first, i32 count, i32 depth) → void ⇥ string {
+    for from red at [row, col] thread lane {
+        if B ≻ 65536 or N ≻ 65536 then throw "scene or pixel index exceeds transport range"
+        if ¬ sample_range_valid(first, count) then throw "invalid sample range"
+        if depth ≼ 0 or depth ≻ 32 then throw "invalid bounce count"
+        let _ eye ← vec(setup[[0]], setup[[1]], setup[[2]])
+        let f32 field ← setup[[3]]
+        let _ lamp ← vec(setup[[4]], setup[[5]], setup[[6]])
+        let vf32[2] span ← [setup[[7]], setup[[8]]] ↦ vector<f32, [2]>
+        let _ emission ← vec(setup[[9]], setup[[10]], setup[[11]])
+        let u32 pixel ← (row * N + col) ↦ u32 ⊥ 0
+        let f32 scale ← 2.0 * field / (N ↦ f32)
+        mut _ sum ← vec(0.0, 0.0, 0.0)
+        for exclusive count let k {
+            let u32 sample ← (first + (k ↦ i32)) ↦ u32 ⊥ 0
+            let f32 x ← ((col ↦ f32) + random_unit(pixel, sample, 0)) * scale - field
+            let f32 y ← field - ((row ↦ f32) + random_unit(pixel, sample, 1)) * scale
+            mut _ direction ← unit(vec(x, y, -1.0))
+            mut _ origin ← eye
+            mut _ weight ← vec(1.0, 1.0, 1.0)
+            mut _ radiance ← vec(0.0, 0.0, 0.0)
+
+            # Keep loops and checked scene reads in the lane entry. External
+            # consumers can inline pure branch helpers on both devices.
+            for exclusive depth let bounce {
+                mut f32 nearest ← 1.0e20
+                mut _ n ← vec(0.0, 0.0, 0.0)
+                mut _ albedo ← vec(0.0, 0.0, 0.0)
+                for exclusive B let j {
+                    let _ i ← j ↦ u16 ⊥ 0
+                    let _ center ← vec(boxes[[i, 0]], boxes[[i, 1]], boxes[[i, 2]])
+                    let _ radius ← vec(boxes[[i, 3]], boxes[[i, 4]], boxes[[i, 5]])
+                    let _ h ← hit(origin, direction, center, radius, boxes[[i, 6]], boxes[[i, 7]])
+                    if h[3] ≻ 0.0 and h[3] ≺ nearest {
+                        nearest ← h[3]
+                        n ← vec(h[0], h[1], h[2])
+                        albedo ← vec(boxes[[i, 8]], boxes[[i, 9]], boxes[[i, 10]])
+                    }
+                }
+                if sees_lamp(origin, direction, lamp, span, nearest) {
+                    if bounce ≡ 0 {
+                        radiance ← weight
+                    }
+                    break
+                }
+                if nearest ≽ 1.0e19 then break
+                origin ← origin + direction * nearest + n * 0.0001
+                let u32 dim ← (bounce ↦ u32 ⊥ 0) * 4 + 2
+
+                # Cosine sampling cancels cos(theta) and pi in the diffuse BRDF.
+                weight ← weight ⊙ albedo
+                let f32 u ← random_unit(pixel, sample, dim)
+                let f32 v ← random_unit(pixel, sample, dim + 1)
+                let _ target ← lamp + vec((u - 0.5) * span[0], 0.0, (v - 0.5) * span[1])
+                let _ delta ← target - origin
+                let f32 r2 ← delta ⋅ delta
+                if delta[1] ≻ 0.0 and r2 ≻ 0.00000001 {
+                    let f32 distance ← √ r2
+                    let _ shadow ← delta / distance
+                    let f32 cosine ← n ⋅ shadow
+                    if cosine ≻ 0.0 {
+                        mut bool clear ← true
+                        for exclusive B let j {
+                            let _ i ← j ↦ u16 ⊥ 0
+                            let _ center ← vec(boxes[[i, 0]], boxes[[i, 1]], boxes[[i, 2]])
+                            let _ radius ← vec(boxes[[i, 3]], boxes[[i, 4]], boxes[[i, 5]])
+                            let _ blocker ← hit(origin, shadow, center, radius, boxes[[i, 6]], boxes[[i, 7]])
+                            if blocker[3] ≻ 0.0 and blocker[3] ≺ distance {
+                                clear ← false
+                                break
+                            }
+                        }
+                        if clear {
+                            let f32 lighting ← span[0] * span[1] * cosine * shadow[1] / (3.14159265359 * r2)
+                            radiance ← radiance + weight * lighting
+                        }
+                    }
+                }
+                if bounce + 1 ≺ depth {
+                    direction ← hemisphere(n, random_unit(pixel, sample, dim + 2), random_unit(pixel, sample, dim + 3))
+                }
+            }
+            sum ← sum + radiance
+        }
+        red[[row, col]] ← red[[row, col]] + sum[0] * emission[0]
+        green[[row, col]] ← green[[row, col]] + sum[1] * emission[1]
+        blue[[row, col]] ← blue[[row, col]] + sum[2] * emission[2]
+    }
+}
+
++++ faber test
+import from "triga:transport"
+
+fn white_box() → transport.DiffuseBox {
+    return transport.DiffuseBox {
+        center ↤ [1.0,2.0,3.0], half_extent ↤ [0.25,0.5,0.75],
+        yaw ← 0.0, albedo ↤ [1.0,0.5,0.125]
+    }
+}
+
+test "packed boxes retain half extents, rotation and reflectance in row order" {
+    let _ a ← white_box()
+    let _ b ← transport.DiffuseBox {yaw ← 1.57079633} from a
+    let list<transport.DiffuseBox> objects ← [a,b]
+    mut tf32[2,11] boxes ← tf32[2,11] {}
+    do {
+        transport.pack_boxes(objects,mut boxes)
+    } catch err {
+        panic err
+    }
+    assert boxes[[0,0]] ≡ (1.0 ∷ f32)
+    assert boxes[[0,5]] ≡ (0.75 ∷ f32)
+    assert boxes[[0,6]] ≡ (1.0 ∷ f32)
+    assert boxes[[0,7]] ≡ (0.0 ∷ f32)
+    assert abs boxes[[1,6]] ≺ 0.000001
+    assert abs (boxes[[1,7]] - 1.0) ≺ 0.000001
+    assert boxes[[1,10]] ≡ (0.125 ∷ f32)
+}
+
+test "invalid boxes are rejected before the first packed row is touched" {
+    let _ valid ← white_box()
+    let _ flat ← transport.DiffuseBox {half_extent ↤ [1.0,0.0,1.0]} from valid
+    let _ excess ← transport.DiffuseBox {albedo ↤ [1.2,0.2,0.1]} from valid
+    let _ bad ← transport.DiffuseBox {yaw ← NaN} from valid
+    assert ¬flat.valid()
+    assert ¬excess.valid()
+    assert ¬bad.valid()
+    let list<transport.DiffuseBox> objects ← [valid, flat]
+    mut tf32[2,11] boxes ← tf32[2,11] {}
+    mut bool rejected ← false
+    do {
+        transport.pack_boxes(objects,mut boxes)
+    } catch err {
+        rejected ← err ≡ "invalid diffuse box"
+    }
+    assert rejected
+    assert boxes[[0,0]] ≡ (0.0 ∷ f32)
+}
+
+test "a finite camera and nonnegative emitter pack into the device layout" {
+    let _ shot ← transport.AreaShot {
+        eye ↤ [0.0,1.0,3.0], tan_half_fov ← 0.5,
+        lamp ↤ [0.0,2.0,0.0], span ↤ [0.3,0.6], emission ↤ [2.0,3.0,4.0]
+    }
+    let _ dark ← transport.AreaShot {emission ↤ [0.0,-1.0,0.0]} from shot
+    let _ thin ← transport.AreaShot {span ↤ [0.0,1.0]} from shot
+    let _ bad ← transport.AreaShot {tan_half_fov ← ∞} from shot
+    assert ¬dark.valid()
+    assert ¬thin.valid()
+    assert ¬bad.valid()
+    do {
+        let _ config ← shot.pack()
+        assert config[[2]] ≡ (3.0 ∷ f32)
+        assert config[[3]] ≡ (0.5 ∷ f32)
+        assert config[[5]] ≡ (2.0 ∷ f32)
+        assert config[[7]] ≡ (0.3 ∷ f32)
+        assert config[[11]] ≡ (4.0 ∷ f32)
+    } catch err {
+        panic err
+    }
+}

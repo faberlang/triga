@@ -16,6 +16,23 @@ one import path, and the exempla show the path from typed data to host-facing
 facts. Start with the short examples before opening the larger scene and
 shader contracts.
 
+## Trace a Cornell box
+
+[The Cornell example](exempla/cornell.fab) uses [Triga's native path
+tracer](src/transport.fab) to render diffuse light transport on the CPU or
+a Metal device. Run from a checkout named `triga` with Faber 1.37.0.
+
+```sh
+faber run --library-home .. --device cpu exempla/cornell.fab -- 256 32 6 ppm > cornell.ppm
+faber run --library-home .. --device metal exempla/cornell.fab -- 1024 4096 10 pfm > cornell.pfm
+```
+
+The arguments set square image width, samples per pixel, maximum diffuse
+bounces and output format. The program writes the image to standard output
+and timing to standard error. Use `ppm` for a display image or `pfm` for
+linear, floating-point RGB. See [rendering and verification](exempla/cornell.md)
+for the scene contract and numerical checks.
+
 ## Fly over Buenos Aires
 
 [Triga Buenos Aires](corpus/buenos-aires/) is an interactive WebGPU flight
@@ -77,6 +94,7 @@ that owns the type you use.
 | `triga:renderable/mesh` | `Mesh` (object + geometry + material) |
 | `triga:scene` | `SceneStore`, `SceneHandle`, generation-checked hierarchy and traversal |
 | `triga:resource` | `ResourceHandle` identity and lifecycle |
+| `triga:transport` | Diffuse boxes, area-light camera setup and progressive path tracing on a square film |
 | `triga:shader` | `Vertex`, `Fragment` and `Position` stage contracts; opaque `Texture2D` and `Sampler` |
 | `triga:shader_contract` | Triga's shader-contract roles and pipeline defaults |
 

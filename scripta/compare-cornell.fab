@@ -1,0 +1,76 @@
++++ toml
+locale = "en"
+
++++ faber
+# Compare untonemapped linear RGB from two runs of the Cornell example.
+# Accept only its bottom-up, little-endian, three-channel PFM layout.
+import from "norma:fs"
+import from "norma:console"
+
+fn load(string file, int size_px) → list<f32> {
+    do {
+        let _ raw ← fs.read_bytes(file)
+        let string signature ← "PF\n§ §\n-1.0\n"(size_px, size_px)
+        let list<b8> header ↤ signature
+        assert raw.length() ≡ header.length() + size_px * size_px * 12 panic "bad PFM length"
+        assert raw.take(header.length()) ≡ header panic "unexpected PFM header"
+        let list<f32> values ↤ raw.drop(header.length()) via le
+        return values
+    }
+    catch err {
+        panic "cannot read Cornell PFM"
+    }
+}
+
+# Screen positions use thousandths of the frame, measured from the upper left.
+fn at_pixel(ref list<f32> pixels, int n, int x, int y, int channel) → f32 {
+    let int row ← n - 1 - y * n / 1000
+    return pixels[(row * n + x * n / 1000) * 3 + channel]
+}
+
+fn check_room(ref list<f32> pixels, int n) → void {
+    assert at_pixel(pixels, n, 500, 140, 0) ≻ 15.0 panic "ceiling light missing"
+    assert at_pixel(pixels, n, 100, 500, 0) ≻ at_pixel(pixels, n, 100, 500, 1) * 3.0 panic "red wall missing"
+    assert at_pixel(pixels, n, 900, 500, 1) ≻ at_pixel(pixels, n, 900, 500, 0) * 2.0 panic "green wall missing"
+    assert at_pixel(pixels, n, 500, 350, 1) ≻ 0.1 panic "back wall is unlit"
+    assert at_pixel(pixels, n, 300, 790, 0) ≻ 0.0 panic "no indirect light on short block"
+}
+
+main args args {
+    assert args.length() ≡ 3 or args.length() ≡ 4 panic "expected width, CPU.pfm, Metal.pfm and optional direct.pfm"
+    let int n ↤ args[0] ⊥ 0
+    assert n ≽ 64 and n ≼ 4096
+    let _ a ← load(args[1], n)
+    let _ b ← load(args[2], n)
+    check_room(a, n)
+    check_room(b, n)
+    mut f64 sum_abs ← 0.0
+    mut f64 sum_squared ← 0.0
+    mut f64 energy ← 0.0
+    mut f64 peak ← 0.0
+    for from a at [i] let x {
+        let f32 y ← b[i]
+        assert x.finite() and y.finite() and x ≽ 0.0 and y ≽ 0.0
+        let f64 difference ← abs((x ↦ f64) - (y ↦ f64))
+        sum_abs ← sum_abs + difference
+        sum_squared ← sum_squared + difference * difference
+        energy ← energy + (x ↦ f64) * (x ↦ f64)
+        peak ← peak ⊔ difference
+    }
+    let f64 count ↤ a.length()
+    let f64 relative ← √ (sum_squared / energy)
+    console.out ⇇ "RGB values §, MAE §, RMSE §, relative L2 §, max §\n"(a.length(), sum_abs / count,
+        √ (sum_squared / count), relative, peak)
+    assert relative ≺ 0.005 panic "relative L2 error exceeds tolerance"
+    if args.length() ≡ 4 {
+        let _ direct ← load(args[3], n)
+        assert at_pixel(direct, n, 300, 790, 0) ≡ 0.0 ∷ f32 panic "direct light reached a back-facing surface"
+        assert at_pixel(direct, n, 500, 140, 0) ≻ 15.0
+        for from direct at [i] let value {
+            assert value.finite() and value ≽ 0.0
+            assert value ≼ a[i] + 0.00001 panic "adding light paths lost direct energy"
+        }
+        console.out ⇇ "Short block front red, direct §, full §\n"(at_pixel(direct, n, 300, 790, 0), at_pixel(a, n,
+            300, 790, 0))
+    }
+}

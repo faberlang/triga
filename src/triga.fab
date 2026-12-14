@@ -20,6 +20,7 @@ locale = "en"
 #   triga:geometry/data   Geometry (plus attribute/layout/bounds/batch leaves)
 #   triga:primitives/basic mesh generators
 #   triga:scene           scene store + identity
+#   triga:transport       diffuse path tracing, oriented boxes and area lighting
 #   triga:resource        resource handle lifecycle free functions
 #   triga:shader          Texture2D, Sampler, bound sample (WGSL manifest)
 #
