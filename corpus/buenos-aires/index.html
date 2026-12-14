@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Simplified block spacing and district positions informed by Manzanas Catastrales,
+Gobierno de la Ciudad Autónoma de Buenos Aires, CC BY 2.5 Argentina.
+https://data.buenosaires.gob.ar/es_AR/dataset/manzanas/resource/78a97854-6930-4d1c-b345-deb43168d88d
+https://creativecommons.org/licenses/by/2.5/ar/ -->
+<title>Buenos Aires · Triga</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101c2c;color:#fff8eb;font:14px system-ui,sans-serif}
+canvas,.chrome{position:fixed;inset:0;width:100%;height:100%}canvas{cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+.chrome{display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;padding:clamp(18px,3.5vw,56px);background:linear-gradient(#07162b59,transparent 20%,transparent 62%,#06101dce);transition:opacity .35s}
+header,.bar,.brand{display:flex;align-items:center;gap:16px}header{justify-content:space-between}
+.brand,small,#time{font-size:11px;font-weight:600;letter-spacing:.21em;text-transform:uppercase}
+.brand svg{width:29px;height:27px}b{color:#ffcf8c}h1{font:normal clamp(46px,6.1vw,102px)/1.1 Georgia,serif;letter-spacing:-.044em;margin:7px 0 28px}
+button,input,select{pointer-events:auto;cursor:pointer;accent-color:#ffd69a}
+button,select{border:1px solid #ffffff50;color:inherit;background:#14203340;backdrop-filter:blur(10px);border-radius:28px;font:500 13px system-ui;padding:9px 16px}
+button:hover,select:hover{background:#02091472}option{background:#101c2c}
+#play{width:45px;height:45px;padding:0;flex:none;font-size:17px}
+#seek{margin:0;min-width:40px;flex:1;height:4px}
+#time{letter-spacing:.07em;font-variant-numeric:tabular-nums;white-space:nowrap}
+#status{position:fixed;top:42%;left:50%;transform:translate(-50%,-50%);text-align:center;max-width:500px}
+.hidden{opacity:0}.hidden *{pointer-events:none}
+@media(max-width:640px){.bar,header,.brand{gap:9px}#time{display:none}button,select{padding:8px 10px}#chapters{max-width:44vw}.brand{font-size:10px}}
+</style>
+<canvas aria-label="Buenos Aires, an interactive waterfront flythrough"></canvas>
+<div id="status" role="status">Preparing the flight…</div>
+<div class="chrome">
+<header><div class="brand"><svg viewBox="0 0 34 30" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 27L17 2l15 25H2ZM9 27l11.6-19M16 27l8-13"/></svg>TRIGA <b>/</b> 02</div>
+<div class="brand"><button id="light">Auto light</button><button id="hide" title="Hide controls (H). Tap the scene to restore.">Hide</button></div></header>
+<footer><small><b id="number">01</b> &nbsp; / &nbsp; <span id="place">Río de la Plata</span></small><h1>Buenos Aires</h1>
+<div class="bar">
+<button id="play" aria-label="Play or pause" title="Play or pause (Space)">▶</button>
+<input id="seek" type="range" min="0" max="80" step=".01" value="0" aria-label="Flight time">
+<span id="time">0:00 / 1:20</span>
+<select id="chapters" aria-label="Go to location"></select>
+<button id="full" title="Full screen" aria-label="Full screen">⛶</button>
+</div></footer></div>
+<script>
+const scene=/*CITY_DATA*/;
+const shader=/*SHADER*/;
+/*PLAYER*/
+</script>
+</html>

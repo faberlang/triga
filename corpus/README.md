@@ -1,5 +1,9 @@
 # Triga corpus
 
+[**Buenos Aires**](buenos-aires/) builds an offline WebGPU flythrough with Faber 1.37. It has its own build and browser test.
+
+## Earlier browser packages
+
 Browser-rendered demo scenes that exercise the `triga:*` library surface
 end-to-end: Faber scene facts → `faber build --package .` browser product →
 direct WebGPU. Sibling of `exempla/` (instructional module demos) and of
