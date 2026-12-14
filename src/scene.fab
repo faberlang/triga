@@ -130,7 +130,12 @@ class SceneStore {
             self.replace(old_parent, self.without_children(old_node, child))
         }
         # Add child to parent's children list
-        mut list<SceneHandle> children ← copy parent_node.children
+        # Rebuild only the list. Deep-copying every unchanged handle on each
+        # append is expensive for wide parents and serves no mutation here.
+        mut list<SceneHandle> children ← empty
+        for from parent_node.children let existing {
+            children.append(existing)
+        }
         children.append(child)
         let _ updated_parent ← SceneNode {parent ← parent_node.parent, children ← children} from parent_node
         let _ updated_child ← SceneNode {parent ← parent, world_dirty ← true} from child_node
