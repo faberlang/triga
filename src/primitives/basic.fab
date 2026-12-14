@@ -34,10 +34,14 @@ fn assemble_geometry(int vertex_count, list<f32> positions, list<f32> normals, l
 
 # --- Free constructors for primitive shapes ---
 
+fn dimension_valid(f32 value) → bool {
+    return value.finite() and value ≻ 0.0
+}
+
 # A centered plane on the XY axes, with its normal pointing along +Z.
 @ public
 fn plane(f32 width, f32 height) → data.Geometry ∪ none {
-    if width ≼ 0.0 or height ≼ 0.0 then return null
+    if ¬dimension_valid(width) or ¬dimension_valid(height) then return null
     let f32 half_width ← width * 0.5
     let f32 half_height ← height * 0.5
     return assemble_geometry(4, [-half_width, -half_height, 0.0, half_width, -half_height, 0.0, half_width, half_height, 0.0, -half_width, half_height, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0], [0, 1, 2, 0, 2, 3])
@@ -46,7 +50,7 @@ fn plane(f32 width, f32 height) → data.Geometry ∪ none {
 # An eight-sector, center-fan circle on the XY plane.
 @ public
 fn circle(f32 radius) → data.Geometry ∪ none {
-    if radius ≼ 0.0 then return null
+    if ¬dimension_valid(radius) then return null
     let f32 diagonal ← radius * 0.70710678
     return assemble_geometry(9, [0.0, 0.0, 0.0, radius, 0.0, 0.0, diagonal, diagonal, 0.0, 0.0, radius, 0.0, -diagonal, diagonal, 0.0, -radius, 0.0, 0.0, -diagonal, -diagonal, 0.0, 0.0, -radius, 0.0, diagonal, -diagonal, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0], [0.5, 0.5, 1.0, 0.5, 0.85355339, 0.85355339, 0.5, 1.0, 0.14644661, 0.85355339, 0.0, 0.5, 0.14644661, 0.14644661, 0.5, 0.0, 0.85355339, 0.14644661], [0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7, 0, 7, 8, 0, 8, 1])
 }
@@ -59,7 +63,7 @@ fn circle(f32 radius) → data.Geometry ∪ none {
 # u = sector/8 (the seam quad spans u ∈ [7/8, 1]), v = (lat/90 + 1)/2.
 @ public
 fn sphere(f32 radius) → data.Geometry ∪ none {
-    if radius ≼ 0.0 then return null
+    if ¬dimension_valid(radius) then return null
     let f32 diagonal ← radius * 0.70710678
     let list<f32> ring_x ← [radius, diagonal, 0.0, -diagonal, -radius, -diagonal, 0.0, diagonal, radius]
     let list<f32> ring_z ← [0.0, diagonal, radius, diagonal, 0.0, -diagonal, -radius, -diagonal, 0.0]
@@ -143,7 +147,7 @@ fn sphere(f32 radius) → data.Geometry ∪ none {
 # A closed cylinder with side rings and cap centers.
 @ public
 fn cylinder(f32 radius, f32 height) → data.Geometry ∪ none {
-    if radius ≼ 0.0 or height ≼ 0.0 then return null
+    if ¬dimension_valid(radius) or ¬dimension_valid(height) then return null
     let f32 half_height ← height * 0.5
     let f32 diagonal ← radius * 0.70710678
     let list<f32> ring_x ← [radius, diagonal, 0.0, -diagonal, -radius, -diagonal, 0.0, diagonal, radius]
@@ -212,7 +216,7 @@ fn cylinder(f32 radius, f32 height) → data.Geometry ∪ none {
 # A cone with a circular base, cap center, and apex.
 @ public
 fn cone(f32 radius, f32 height) → data.Geometry ∪ none {
-    if radius ≼ 0.0 or height ≼ 0.0 then return null
+    if ¬dimension_valid(radius) or ¬dimension_valid(height) then return null
     let f32 half_height ← height * 0.5
     let f32 diagonal ← radius * 0.70710678
     let list<f32> ring_x ← [radius, diagonal, 0.0, -diagonal, -radius, -diagonal, 0.0, diagonal, radius]
@@ -221,6 +225,7 @@ fn cone(f32 radius, f32 height) → data.Geometry ∪ none {
     let list<f32> ring_u ← [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0]
     let f32 side_slope ← radius / height
     let f32 side_scale ← √ (1.0 + side_slope * side_slope)
+    if ¬side_scale.finite() then return null
     mut list<f32> positions ← empty
     mut list<f32> normals ← empty
     mut list<f32> uvs ← empty
@@ -267,7 +272,8 @@ fn cone(f32 radius, f32 height) → data.Geometry ∪ none {
 # A torus represented by the fixed ring/tube tessellation used by this leaf.
 @ public
 fn torus(f32 radius, f32 tube_radius) → data.Geometry ∪ none {
-    if radius ≼ 0.0 or tube_radius ≼ 0.0 or tube_radius ≽ radius then return null
+    if ¬dimension_valid(radius) or ¬dimension_valid(tube_radius) or tube_radius ≽ radius then return null
+    if ¬(radius + tube_radius).finite() then return null
     let f32 diagonal ← 0.70710678
     let list<f32> ring_cos ← [1.0, diagonal, 0.0, -diagonal, -1.0, -diagonal, 0.0, diagonal, 1.0]
     let list<f32> ring_sin ← [0.0, diagonal, 1.0, diagonal, 0.0, -diagonal, -1.0, -diagonal, 0.0]
@@ -276,34 +282,30 @@ fn torus(f32 radius, f32 tube_radius) → data.Geometry ∪ none {
     mut list<f32> positions ← empty
     mut list<f32> normals ← empty
     mut list<f32> uvs ← empty
-    for exclusive 9 let ring {
-        for exclusive 5 let tube {
-            let f32 radial ← radius + tube_radius * tube_cos[tube]
-            positions.append(radial * ring_cos[ring])
-            positions.append(tube_radius * tube_sin[tube])
-            positions.append(radial * ring_sin[ring])
-            normals.append(tube_cos[tube] * ring_cos[ring])
-            normals.append(tube_sin[tube])
-            normals.append(tube_cos[tube] * ring_sin[ring])
-            uvs.append((ring ↦ f32) / 8.0)
-            uvs.append((tube ↦ f32) / 4.0)
-        }
+    for exclusive 9, exclusive 5 let ring, tube {
+        let f32 radial ← radius + tube_radius * tube_cos[tube]
+        positions.append(radial * ring_cos[ring])
+        positions.append(tube_radius * tube_sin[tube])
+        positions.append(radial * ring_sin[ring])
+        normals.append(tube_cos[tube] * ring_cos[ring])
+        normals.append(tube_sin[tube])
+        normals.append(tube_cos[tube] * ring_sin[ring])
+        uvs.append((ring ↦ f32) / 8.0)
+        uvs.append((tube ↦ f32) / 4.0)
     }
     mut list<u32> indices ← empty
     # Why: ring and tube indices are small non-negative loop values, so the u32
     # conversions cannot fail; the handler keeps the function's invalid result.
     do {
-        for exclusive 8 let ring {
-            for exclusive 4 let tube {
-                let int a ← ring * 5 + tube
-                let int b ← (ring + 1) * 5 + tube
-                indices.append(a ↦ u32)
-                indices.append(b + 1 ↦ u32)
-                indices.append(b ↦ u32)
-                indices.append(a ↦ u32)
-                indices.append(a + 1 ↦ u32)
-                indices.append(b + 1 ↦ u32)
-            }
+        for exclusive 8, exclusive 4 let ring, tube {
+            let int a ← ring * 5 + tube
+            let int b ← (ring + 1) * 5 + tube
+            indices.append(a ↦ u32)
+            indices.append(b + 1 ↦ u32)
+            indices.append(b ↦ u32)
+            indices.append(a ↦ u32)
+            indices.append(a + 1 ↦ u32)
+            indices.append(b + 1 ↦ u32)
         }
     }
     catch err {
@@ -315,7 +317,7 @@ fn torus(f32 radius, f32 tube_radius) → data.Geometry ∪ none {
 # A six-sided box with one independently shaded face set per side.
 @ public
 fn box(f32 width, f32 height, f32 depth) → data.Geometry ∪ none {
-    if width ≼ 0.0 or height ≼ 0.0 or depth ≼ 0.0 then return null
+    if ¬dimension_valid(width) or ¬dimension_valid(height) or ¬dimension_valid(depth) then return null
     let f32 x ← width * 0.5
     let f32 y ← height * 0.5
     let f32 z ← depth * 0.5
@@ -325,7 +327,7 @@ fn box(f32 width, f32 height, f32 depth) → data.Geometry ∪ none {
 # A line-list box useful for debug views and early host bring-up.
 @ public
 fn box_wire(f32 width, f32 height, f32 depth) → data.Geometry ∪ none {
-    if width ≼ 0.0 or height ≼ 0.0 or depth ≼ 0.0 then return null
+    if ¬dimension_valid(width) or ¬dimension_valid(height) or ¬dimension_valid(depth) then return null
     let f32 x ← width * 0.5
     let f32 y ← height * 0.5
     let f32 z ← depth * 0.5
@@ -738,4 +740,16 @@ describe "primitive generator contracts" {
         assert facts!index_payload_byte_count ≡ 96
         assert facts!total_payload_byte_count ≡ 192
     }
+}
+
+test "all primitive constructors reject nonfinite dimensions" {
+    assert basic.plane(1.0, NaN) ⊨ none
+    assert basic.circle(∞) ⊨ none
+    assert basic.sphere(NaN) ⊨ none
+    assert basic.cylinder(1.0, ∞) ⊨ none
+    assert basic.cone(NaN, 1.0) ⊨ none
+    assert basic.torus(2.0, NaN) ⊨ none
+    assert basic.box(NaN, 1.0, 1.0) ⊨ none
+    assert basic.box_wire(1.0, 1.0, ∞) ⊨ none
+    assert basic.box_wire_draw_batch_facts(1.0, 1.0, 1.0, -1) ⊨ none
 }

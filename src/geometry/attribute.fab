@@ -78,8 +78,9 @@ class Attribute {
         if self.name ≡ "" then return false
         if self.normalized then return false
         if self.component_width ≺ 1 or self.component_width ≻ 4 then return false
-        if self.element_count ≡ 0 then return false
-        return self.scalar_count() ≡ self.component_width * self.element_count
+        if self.shader_location ≺ 0 or self.element_count ≼ 0 then return false
+        let int count ← self.scalar_count()
+        return count % self.component_width ≡ 0 and count / self.component_width ≡ self.element_count
     }
 
     fn scalar_count() → int {
@@ -129,7 +130,7 @@ class Attribute {
 # that the supplied values match the declared element shape.
 @ public
 fn float32_attribute(string name, int shader_location, int component_width, int element_count, list<f32> values) → Attribute {
-    return Attribute {name = name, shader_location = shader_location, component_width = component_width, element_count = element_count, normalized = false, usage = variant StaticAttribute, data = variant Float32Attribute {values ← values} ∷ AttributeData}
+    return Attribute {name = name, shader_location = shader_location, component_width = component_width, element_count = element_count, normalized = false, usage = variant StaticAttribute, data = variant Float32Attribute {values ← values}}
 }
 
 +++ faber test

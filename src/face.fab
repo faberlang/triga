@@ -29,10 +29,11 @@ class FaceQuad {
 @ public
 fn face_code_unit_quad(int code, f32 x, f32 y, f32 z, f32 size) → FaceQuad ∪ none {
     if ¬math.face_code_valid(code) then return null
-    if size ≼ 0.0 then return null
+    if ¬size.finite() or size ≼ 0.0 then return null
     let f32 x1 ← x + size
     let f32 y1 ← y + size
     let f32 z1 ← z + size
+    if ¬x1.finite() or ¬y1.finite() or ¬z1.finite() then return null
     switch code {
         case 1 {
             return FaceQuad {a = [x, y, z] ↦ vector<f32, size 3>, b = [x, y, z1] ↦ vector<f32, size 3>, c = [x, y1, z1] ↦ vector<f32, size 3>, d = [x, y1, z] ↦ vector<f32, size 3>}
@@ -144,4 +145,9 @@ describe "face quad builders" {
         assert (mesh.face_count() coalesce 0) ≡ 1
         assert mesh.geometry() ⊭ none
     }
+}
+
+test "quad coordinates and sizes must be finite" {
+    assert face.face_code_unit_quad(1, NaN, 0.0, 0.0, 1.0) ⊨ none
+    assert face.face_code_unit_quad(1, 0.0, 0.0, 0.0, ∞) ⊨ none
 }

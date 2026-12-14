@@ -29,9 +29,9 @@ class Material {
 
         if self.side ≻ 2 then return false
 
-        if self.opacity ≺ 0.0 or self.opacity ≻ 1.0 then return false
+        if ¬(self.opacity ≽ 0.0 and self.opacity ≼ 1.0) then return false
 
-        if self.alpha_test ≺ 0.0 or self.alpha_test ≻ 1.0 then return false
+        if ¬(self.alpha_test ≽ 0.0 and self.alpha_test ≼ 1.0) then return false
 
         return true
     }
@@ -97,7 +97,7 @@ class TextureDescriptor {
 
 @ public
 fn material_from_name(string name) → Material {
-    return Material { name = name, side = 0, transparent = false, opacity = 1.0, depth_write = true, depth_test = true, alpha_test = 0.0 }
+    return Material {name ← name}
 }
 
 +++ faber test
@@ -198,4 +198,12 @@ test "texture descriptor preserves its placeholder shape" {
     assert descriptor.format ≡ "rgba8unorm"
     assert descriptor.data ⊨ none
     assert descriptor.generate_mipmaps
+}
+
+test "NaN is outside the closed alpha interval" {
+    let _ bad ← base.Material {name ← "bad", opacity ← NaN}
+    let _ cutout ← base.Material {name ← "cutout", alpha_test ← NaN}
+    assert ¬bad.valid()
+    assert bad.pipeline_facts() ⊨ none
+    assert cutout.pipeline_facts() ⊨ none
 }
