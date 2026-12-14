@@ -5,6 +5,11 @@ locale = "en"
 import from "norma:console"
 import from "norma:time"
 import from "triga:transport"
+import from "triga:bvh"
+import from "triga:wavefront"
+import from "triga:geometry/data"
+import from "triga:geometry/attribute"
+import from "triga:geometry/batch"
 
 # The room is open toward +Z. Wall thickness lies outside the 2 m interior.
 fn room() → list<transport.DiffuseBox> {
@@ -25,6 +30,66 @@ fn room() → list<transport.DiffuseBox> {
         transport.DiffuseBox {center ↤ [0.34, 0.60, -0.32],
             half_extent ↤ [0.30, 0.60, 0.30], yaw ← -0.26179939, albedo ← white}
     ]
+}
+
+# A periodic trefoil with an analytic tangent. One rank-two lane per vertex.
+@ public
+kernel trefoil<size U, size V>(tf32[2] shape, mut tf32[U, V] x, mut tf32[U, V] y, mut tf32[U, V] z) → void {
+    for from x at [i, j] thread lane {
+        let f32 t ← 6.28318530718 * (i ↦ f32) / (U ↦ f32)
+        let f32 a ← 6.28318530718 * (j ↦ f32) / (V ↦ f32)
+        let f32 phase ← 2.0 * t + 0.17
+        let f32 r ← 2.0 + cos (3.0 * t)
+        let f32 dr ← -3.0 * sin (3.0 * t)
+        let f32 sn ← sin phase
+        let f32 cs ← cos phase
+        let vf32[3] center ← [r * sn, r * cs, sin (3.0 * t)] ↦ vf32[3]
+        let vf32[3] velocity ← [dr*sn + 2.0*r*cs, dr*cs - 2.0*r*sn, 3.0 * cos (3.0*t)] ↦ vf32[3]
+        let _ tangent ← velocity / √ (velocity ⋅ velocity)
+        let vf32[3] axis ← [0.0, 0.0, 1.0] ↦ vf32[3]
+        let _ normal ← axis × tangent
+        let _ u ← normal / √ (normal ⋅ normal)
+        let _ v ← tangent × u
+        let _ point ← (center + (u * cos a + v * sin a) * shape[[0]]) * shape[[1]]
+        x[[i, j]] ← point[0]
+        y[[i, j]] ← point[1]
+        z[[i, j]] ← point[2]
+    }
+}
+
+# Connect both periodic seams by index, then use the public Geometry adapter.
+fn sculpture() → list<bvh.Triangle> ⇥ string {
+    const size U = 144
+    const size V = 24
+    mut tf32[U, V] x ← tf32[U, V] {}
+    mut tf32[U, V] y ← tf32[U, V] {}
+    mut tf32[U, V] z ← tf32[U, V] {}
+    let tf32[2] shape ↤ [0.47, 0.245]
+    trefoil(shape, mut x, mut y, mut z)
+    mut f32 bottom ← y[[0, 0]]
+    for from y at [i, j] let height {
+        bottom ← bottom ⊓ height
+    }
+    mut list<f32> positions ← empty
+    mut list<u32> indices ← empty
+    for exclusive U, exclusive V let i, j {
+        positions.append(x[[i, j]])
+        positions.append(y[[i, j]] - bottom + 0.14)
+        positions.append(z[[i, j]])
+        let int next ← (i + 1) % U
+        let int side ← (j + 1) % V
+        let int a ← i * V + j
+        let int b ← i * V + side
+        let int c ← next * V + side
+        let int d ← next * V + j
+        for from [a, b, c, a, c, d] let id {
+            indices.append(id ↦ u32)
+        }
+    }
+    let _ attr ← attribute.float32_attribute("position",0,3,U*V,positions)
+    let _ draw ← batch.DrawRange {start ← 0, count ← indices.length()}
+    let _ mesh ← data.indexed_triangle_geometry(U*V, [attr], indices, draw, empty)
+    return wavefront.from_geometry(mesh)
 }
 
 # Soft highlight compression followed by a square-root display curve.
@@ -80,8 +145,8 @@ main args args {
     if args.length() ≻ 0 then width ↤ args[0] ⊥ 0
     if args.length() ≻ 1 then spp ↤ args[1] ⊥ 0
     if args.length() ≻ 2 then depth ↤ args[2] ⊥ 0
-    if args.length() ≻ 4 or (args.length() ≻ 3 and args[3] ≢ "pfm" and args[3] ≢ "ppm") {
-        panic "usage: cornell [width] [samples] [depth] [ppm|pfm]"
+    if args.length() ≻ 5 or (args.length() ≡ 5 and args[4] ≢ "bvh" and args[4] ≢ "knot") or (args.length() ≻ 3 and args[3] ≢ "pfm" and args[3] ≢ "ppm") {
+        panic "usage: cornell [width] [samples] [depth] [ppm|pfm] [bvh|knot]"
     }
     assert width ≻ 0 and width ≼ 4096 panic "width must be 1..4096"
     assert spp ≻ 0 and spp ≼ 65536 panic "samples must be 1..65536"
@@ -92,7 +157,12 @@ main args args {
         eye ↤ [0.0, 1.0, 3.96], tan_half_fov ← 0.35,
         lamp ↤ [0.0, 1.995, 0.0], span ↤ [0.53, 0.47], emission ↤ [16.0, 15.5, 14.5]
     }
-    let _ objects ← room()
+    let bool knot ← args.length() ≡ 5 and args[4] ≡ "knot"
+    mut _ objects ← room()
+    if knot {
+        objects ← objects.take(5)
+        objects.append(transport.DiffuseBox {center ↤ [0.0, 0.07, 0.0], half_extent ↤ [0.76, 0.07, 0.54], yaw ← -0.12, albedo ↤ [0.10, 0.105, 0.135]})
+    }
     let size B ← objects.length()
     do {
         mut tf32[B, 11] boxes ← tf32[B, 11] {}
@@ -102,13 +172,52 @@ main args args {
         mut tf32[N, N] g ← tf32[N, N] {}
         mut tf32[N, N] b ← tf32[N, N] {}
         let int start ← time.monotonic()
-        do device {
-            for exclusive spp step 8 let first {
-                let _ count ← ((spp ↦ i32) - (first ↦ i32)).minimum(8)
-                transport.integrate(boxes, mut r, mut g, mut b, setup, first ↦ i32, count ↦ i32, depth ↦ i32)
+        if args.length() ≡ 5 {
+            mut _ faces ← wavefront.triangulate(objects)
+            let int box_faces ← faces.length()
+            if knot {
+                let _ detail ← sculpture()
+                for from detail let tri {
+                    faces.append(tri)
+                }
             }
-        } catch err {
-            panic err
+            let size T ← faces.length()
+            let int node_count ← 2 * faces.length() - 1
+            let size M ← node_count
+            mut tf32[T, 9] triangles ← tf32[T, 9] {}
+            mut tf32[M, 6] bounds ← tf32[M, 6] {}
+            mut ti32[M] primitive ← ti32[M] {}
+            mut ti32[M] escape ← ti32[M] {}
+            mut tf32[T, 3] colors ← tf32[T, 3] {}
+            bvh.pack(faces, mut triangles, mut bounds, mut primitive, mut escape)
+            for exclusive T, exclusive 3 let i, j {
+                if i ≺ box_faces {
+                    colors[[i, j]] ← objects[i / 12].albedo[j]
+                } else {
+                    colors[[i, j]] ← 0.82
+                }
+            }
+            let int pixels ← width * width
+            let size R ← pixels
+            mut tf32[R] fr ← tf32[R] {}
+            mut tf32[R] fg ← tf32[R] {}
+            mut tf32[R] fb ← tf32[R] {}
+            transport.render_triangles(triangles, bounds, primitive, escape, colors, setup, width, 0, spp, depth,
+                mut fr, mut fg, mut fb)
+            for exclusive N, exclusive N let y, x {
+                r[[y, x]] ← fr[[y * width + x]]
+                g[[y, x]] ← fg[[y * width + x]]
+                b[[y, x]] ← fb[[y * width + x]]
+            }
+        } else {
+            do device {
+                for exclusive spp step 8 let first {
+                    let _ count ← ((spp ↦ i32) - (first ↦ i32)).minimum(8)
+                    transport.integrate(boxes, mut r, mut g, mut b, setup, first ↦ i32, count ↦ i32, depth ↦ i32)
+                }
+            } catch err {
+                panic err
+            }
         }
         let f32 center ← r[[width / 2, width / 2]]
         assert center.finite()

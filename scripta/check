@@ -151,6 +151,11 @@ else
   echo "check: WebGPU playback skipped (add --browser)"
 fi
 
+if ! "$ROOT/scripta/check-bvh" cpu; then
+  echo "check: triangle BVH failed"
+  status=1
+fi
+
 if ! "$ROOT/scripta/check-cornell" cpu; then
   echo "check: Cornell transport failed"
   status=1

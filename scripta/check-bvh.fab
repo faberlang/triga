@@ -1,0 +1,241 @@
++++ toml
+locale = "en"
+
++++ faber
+# Independent host reference for the public triangle and packed queue APIs.
+import from "norma:console"
+import from "triga:bvh"
+
+# Use a plane intersection and Gram matrix in double precision. This does
+# not share the shader's determinant, slab calculations or triangle order.
+fn wide(vf32[3] v) → vf64[3] {
+    return [v[0] ↦ f64, v[1] ↦ f64, v[2] ↦ f64] ↦ vf64[3]
+}
+
+fn reference(ref list<bvh.Triangle> faces, vf32[3] origin, vf32[3] direction, f32 lo, f32 hi) → vf64[7] {
+    let _ o ← wide(origin)
+    let _ d ← wide(direction)
+    mut f64 best ↤ hi
+    mut f64 id ← -1.0
+    mut f64 u ← 0.0
+    mut f64 v ← 0.0
+    mut vf64[3] n ↤ [0.0, 0.0, 0.0]
+    for from faces at [i] let tri {
+        let _ a ← wide(tri.a)
+        let _ e ← wide(tri.b) - a
+        let _ f ← wide(tri.c) - a
+        let _ face ← e × f
+        let f64 denom ← face ⋅ d
+        if denom ≢ 0.0 {
+            let f64 t ← (face ⋅ (a - o)) / denom
+            if t ≽ (lo ↦ f64) and t ≺ best {
+                let _ p ← o + d * t - a
+                let f64 ee ← e ⋅ e
+                let f64 ff ← f ⋅ f
+                let f64 ef ← e ⋅ f
+                let f64 det ← ee * ff - ef * ef
+                let f64 s ← ((p ⋅ e) * ff - (p ⋅ f) * ef) / det
+                let f64 r ← ((p ⋅ f) * ee - (p ⋅ e) * ef) / det
+                if s ≽ 0.0 and r ≽ 0.0 and s + r ≼ 1.0 {
+                    best ← t
+                    id ↤ i
+                    u ← s
+                    v ← r
+                    n ← face / √ (face ⋅ face)
+                }
+            }
+        }
+    }
+    return [id, best, u, v, n[0], n[1], n[2]] ↦ vf64[7]
+}
+
+fn grid() → list<bvh.Triangle> {
+    mut list<bvh.Triangle> faces ← empty
+    for exclusive 8, exclusive 8 let y, x {
+        let f32 px ↤ x
+        let f32 py ↤ y
+        let vf32[3] a ↤ [px, py, 0.0]
+        let vf32[3] b ↤ [px + 1.0, py, 0.25]
+        let vf32[3] c ↤ [px + 1.0, py + 1.0, 0.25]
+        let vf32[3] d ↤ [px, py + 1.0, 0.0]
+        faces.append(bvh.Triangle {a ← a, b ← b, c ← c})
+        faces.append(bvh.Triangle {a ← a, b ← c, c ← d})
+    }
+    # Exact duplicate, zero-area face and an occluded triangle behind the grid.
+    faces.append(faces[0])
+    faces.append(bvh.Triangle {a ↤ [0.0, 0.0, 1.0], b ↤ [1.0, 0.0, 1.0], c ↤ [2.0, 0.0, 1.0]})
+    faces.append(bvh.Triangle {a ↤ [0.0, 0.0, -1.0], b ↤ [1.0, 0.0, -1.0], c ↤ [1.0, 1.0, -1.0]})
+    return faces
+}
+
+main {
+    let _ faces ← grid()
+    const size R = 521
+    mut tf32[131, 9] vertices ← tf32[131, 9] {}
+    mut tf32[261, 6] bounds ← tf32[261, 6] {}
+    mut ti32[261] primitive ← ti32[261] {}
+    mut ti32[261] escape ← ti32[261] {}
+    mut tf32[R] ox ← tf32[R] {}
+    mut tf32[R] oy ← tf32[R] {}
+    mut tf32[R] oz ← tf32[R] {}
+    mut tf32[R] dx ← tf32[R] {}
+    mut tf32[R] dy ← tf32[R] {}
+    mut tf32[R] dz ← tf32[R] {}
+    mut tf32[R] lower ← tf32[R] {}
+    mut tf32[R] upper ← tf32[R] {}
+    mut tf32[R] distance ← tf32[R] {}
+    mut tf32[R] u ← tf32[R] {}
+    mut tf32[R] v ← tf32[R] {}
+    mut tf32[R] nx ← tf32[R] {}
+    mut tf32[R] ny ← tf32[R] {}
+    mut tf32[R] nz ← tf32[R] {}
+    mut tf32[R] mask ← tf32[R] {}
+    mut tf32[R] limits ← tf32[R] {}
+    mut tf32[R] qx ← tf32[R] {}
+    mut tf32[R] qy ← tf32[R] {}
+    mut tf32[R] qz ← tf32[R] {}
+    mut tf32[R] qdx ← tf32[R] {}
+    mut tf32[R] qdy ← tf32[R] {}
+    mut tf32[R] qdz ← tf32[R] {}
+    mut tf32[R] prefix ← tf32[R] {}
+    mut ti32[R] ids ← ti32[R] {}
+    mut ti32[R] tests ← ti32[R] {}
+    for exclusive R let i {
+        ox[[i]] ← (((i * 17) % 160) ↦ f32) / 16.0 - 1.0
+        oy[[i]] ← (((i * 37) % 159) ↦ f32) / 16.0 - 1.0
+        oz[[i]] ← 3.0
+        dz[[i]] ← -1.0
+        upper[[i]] ← 10.0
+        if i % 3 ≢ 0 then mask[[i]] ← 1.0
+        if i % 5 ≡ 0 then dx[[i]] ← 0.125
+        if i % 7 ≡ 0 then dy[[i]] ← -0.0625
+        if i % 11 ≡ 0 then upper[[i]] ← 2.0
+        if i % 13 ≡ 0 then lower[[i]] ← 3.125
+        if i % 17 ≡ 0 then dz[[i]] ← 0.0
+    }
+    # Vertex, shared edge, near/far endpoints, reversed direction, tiny
+    # denominator, disabled interval, duplicate tie and a ray starting inside.
+    for exclusive 10 let i {
+        ox[[i]] ← 0.5
+        oy[[i]] ← 0.25
+        dx[[i]] ← 0.0
+        dy[[i]] ← 0.0
+        dz[[i]] ← -1.0
+        lower[[i]] ← 0.0
+        upper[[i]] ← 10.0
+    }
+    ox[[0]] ← 0.0
+    oy[[0]] ← 0.0
+    oy[[1]] ← 0.5
+    lower[[2]] ← 2.875
+    upper[[3]] ← 2.875
+    oz[[4]] ← -0.5
+    dz[[4]] ← 1.0
+    dz[[5]] ← -0.00000001
+    upper[[6]] ← 0.0
+    oz[[8]] ← 0.1875
+    lower[[9]] ← 3.0
+
+    do {
+        bvh.pack(faces, mut vertices, mut bounds, mut primitive, mut escape)
+        bvh.trace(ox, oy, oz, dx, dy, dz, lower, upper, vertices, bounds, primitive, escape,
+            mut ids, mut distance, mut u, mut v, mut nx, mut ny, mut nz, mut tests, 0)
+    } catch err {
+        panic err
+    }
+    mut int count ← 0
+    mut int evaluated ← 0
+    mut list<int> expected ← empty
+    for exclusive R let i {
+        let vf32[3] o ↤ [ox[[i]], oy[[i]], oz[[i]]]
+        let vf32[3] d ↤ [dx[[i]], dy[[i]], dz[[i]]]
+        let _ ref_hit ← reference(faces, o, d, lower[[i]], upper[[i]])
+        let int id ↤ ref_hit[0] via floor ⊥ -2
+        expected.append(id)
+        if ids[[i]] ≇ id {
+            console.err ⇇ "lane § expected § got §\n"(i,id,ids[[i]])
+        }
+        assert ids[[i]] ≅ id
+        assert abs ((distance[[i]] ↦ f64) - ref_hit[1]) ≺ 0.00001
+        assert abs ((u[[i]] ↦ f64) - ref_hit[2]) ≺ 0.00001
+        assert abs ((v[[i]] ↦ f64) - ref_hit[3]) ≺ 0.00001
+        assert abs ((nx[[i]] ↦ f64) - ref_hit[4]) ≺ 0.00001
+        assert abs ((ny[[i]] ↦ f64) - ref_hit[5]) ≺ 0.00001
+        assert abs ((nz[[i]] ↦ f64) - ref_hit[6]) ≺ 0.00001
+        if id ≽ 0 then count ← count + 1
+        evaluated ← evaluated + (tests[[i]] ↦ int)
+    }
+    assert count ≻ 100 and evaluated ≺ R * 12
+    assert expected[1] ≡ 0 and expected[2] ≡ 0 and expected[3] ≡ -1
+    assert expected[7] ≡ 0 and expected[9] ≡ 130
+    console.out ⇇ "§ rays, § closest hits, § triangle tests of §\n"(R,count,evaluated,R * 131)
+
+    # Stable compaction across several workgroups, followed by finite-length
+    # any-hit queries. The packed order must match the input subsequence.
+    do device {
+        prefix ← bvh.ranks(mask)
+        bvh.compact(upper, prefix, ox, oy, oz, dx, dy, dz, mut qx, mut qy, mut qz, mut qdx, mut qdy, mut qdz, mut limits)
+    } catch err {
+        panic err
+    }
+    mut int used ← 0
+    mut tf32[R] packed_lo ← tf32[R] {}
+    for exclusive R let i {
+        if mask[[i]] ≻ 0.0 {
+            assert qx[[used]] ≡ ox[[i]] and qy[[used]] ≡ oy[[i]] and qz[[used]] ≡ oz[[i]]
+            assert qdx[[used]] ≡ dx[[i]] and qdy[[used]] ≡ dy[[i]] and qdz[[used]] ≡ dz[[i]]
+            assert limits[[used]] ≡ upper[[i]]
+            packed_lo[[used]] ← lower[[i]]
+            used ← used + 1
+        }
+        assert prefix[[i]] ≡ (used ↦ f32)
+    }
+    do {
+        bvh.trace(qx, qy, qz, qdx, qdy, qdz, packed_lo, limits, vertices, bounds, primitive, escape,
+            mut ids, mut distance, mut u, mut v, mut nx, mut ny, mut nz, mut tests, 1)
+    } catch err {
+        panic err
+    }
+    mut int slot ← 0
+    for exclusive R let i {
+        if mask[[i]] ≻ 0.0 {
+            assert (ids[[slot]] ≽ 0) ≡ (expected[i] ≽ 0)
+            slot ← slot + 1
+        }
+    }
+    for range used ‥ R let i {
+        assert limits[[i]] ≡ (0.0 ∷ f32)
+        assert ids[[i]] ≅ -1
+        assert tests[[i]] ≅ 0
+    }
+    console.out ⇇ "§ compacted rays, § inactive tail slots\n"(used,R-used)
+    for exclusive 2 let state {
+        for exclusive R let i {
+            mask[[i]] ← state ↦ f32
+        }
+        do device {
+            prefix ← bvh.ranks(mask)
+            bvh.compact(upper, prefix, ox, oy, oz, dx, dy, dz, mut qx, mut qy, mut qz, mut qdx, mut qdy, mut qdz, mut limits)
+        } catch err {
+            panic err
+        }
+        for exclusive R let i {
+            if state ≡ 0 {
+                assert limits[[i]] ≡ (0.0 ∷ f32)
+            } else {
+                assert limits[[i]] ≡ upper[[i]]
+                assert qx[[i]] ≡ ox[[i]] and qz[[i]] ≡ oz[[i]]
+            }
+        }
+    }
+    # A bad link must raise an error, never loop or publish a hit.
+    escape[[0]] ← 0
+    mut bool rejected ← false
+    do {
+        bvh.trace(ox, oy, oz, dx, dy, dz, lower, upper, vertices, bounds, primitive, escape,
+            mut ids, mut distance, mut u, mut v, mut nx, mut ny, mut nz, mut tests, 0)
+    } catch err {
+        rejected ← true
+    }
+    assert rejected
+}

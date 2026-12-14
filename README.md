@@ -33,6 +33,9 @@ and timing to standard error. Use `ppm` for a display image or `pfm` for
 linear, floating-point RGB. See [rendering and verification](exempla/cornell.md)
 for the scene contract and numerical checks.
 
+The [triangle wavefront renderer](exempla/wavefront.md) adds a stackless
+BVH, compacted ray queues and an indexed trefoil scene.
+
 ## Fly over Buenos Aires
 
 [Triga Buenos Aires](corpus/buenos-aires/) is an interactive WebGPU flight
@@ -94,7 +97,9 @@ that owns the type you use.
 | `triga:renderable/mesh` | `Mesh` (object + geometry + material) |
 | `triga:scene` | `SceneStore`, `SceneHandle`, generation-checked hierarchy and traversal |
 | `triga:resource` | `ResourceHandle` identity and lifecycle |
-| `triga:transport` | Diffuse boxes, area-light camera setup and progressive path tracing on a square film |
+| `triga:bvh` | Triangle packing, stackless closest-hit and shadow queries, stable ray compaction |
+| `triga:wavefront` | Geometry and box adapters for triangle rendering |
+| `triga:transport` | Analytic box and wavefront triangle path tracing with a rectangular area light |
 | `triga:shader` | `Vertex`, `Fragment` and `Position` stage contracts; opaque `Texture2D` and `Sampler` |
 | `triga:shader_contract` | Triga's shader-contract roles and pipeline defaults |
 

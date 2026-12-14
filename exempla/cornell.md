@@ -6,6 +6,9 @@ sampling, accumulation, tone mapping and file encoding run in Faber.
 The same program runs on CPU and Metal. No browser, external renderer,
 shader source or asset download is needed.
 
+For triangle meshes the [wavefront guide](wavefront.md) describes the optional
+`bvh` and `knot` modes. This page describes the default analytic path.
+
 ## Render
 
 Run in the root of a checkout named `triga` with Faber 1.37.0. A GPU run
