@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Check device traversal against the f64 host oracle and analytic Cornell scene.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+compiler="${FABER_BIN:-faber}"
+device="${1:-cpu}"
+out="$(mktemp -d "${TMPDIR:-/tmp}/triga-bvh.XXXXXXXX")"
+echo "BVH outputs in $out"
+scene="$root/exempla/cornell.fab"
+candidate="$scene"
+if [[ "${OUTSIDE:-0}" == 1 ]]; then
+    candidate="$out/cornell.fab"
+    cp "$scene" "$candidate"
+fi
+run_case() {
+    "$compiler" run --library-home "$root/.." --device "$1" "$2" -- 64 32 5 pfm "${@:4}" > "$out/$3.pfm"
+}
+"$compiler" run --library-home "$root/.." --device "$device" "$root/scripta/check-bvh.fab"
+run_case cpu "$scene" boxes
+run_case cpu "$scene" cpu bvh
+run_case "$device" "$candidate" device bvh
+for reference in boxes cpu; do
+    echo "Comparing $reference with $device wavefront"
+    "$compiler" run --library-home "$root/.." "$root/scripta/compare-cornell.fab" -- 64 "$out/$reference.pfm" "$out/device.pfm"
+done

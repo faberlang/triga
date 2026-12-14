@@ -2,8 +2,9 @@
 locale = "en"
 
 +++ faber
-# Device-side diffuse transport for boxes rotated about the vertical axis.
+# Device-side diffuse transport for analytic boxes and triangle wavefronts.
 # Public import: triga:transport
+import from "triga:bvh"
 
 # Scene coordinates are in metres. Positive yaw rotates +X toward +Z.
 @ public
@@ -249,6 +250,205 @@ kernel integrate<size B, size N>(tf32[B, 11] boxes, mut tf32[N, N] red, mut tf32
         red[[row, col]] ← red[[row, col]] + sum[0] * emission[0]
         green[[row, col]] ← green[[row, col]] + sum[1] * emission[1]
         blue[[row, col]] ← blue[[row, col]] + sum[2] * emission[2]
+    }
+}
+
+# Wavefront launch stages. One lane owns each pixel even when the traversal
+# queue is compacted. The sample stream is indexed by the original pixel.
+@ public
+kernel primary<size R>(tf32[12] setup, i32 width, i32 sample,
+    mut tf32[R] ox, mut tf32[R] oy, mut tf32[R] oz, mut tf32[R] dx, mut tf32[R] dy, mut tf32[R] dz,
+    mut tf32[R] wr, mut tf32[R] wg, mut tf32[R] wb, mut tf32[R] active) → void {
+    for from active at [i] thread lane {
+        let f32 row ← ((i ↦ f32) / (width ↦ f32)).floor()
+        let f32 col ← (i ↦ f32) - row * (width ↦ f32)
+        let _ pixel ← i ↦ u32 ⊥ 0
+        let _ seed ← sample ↦ u32 ⊥ 0
+        let f32 field ← setup[[3]]
+        let f32 scale ← 2.0 * field / (width ↦ f32)
+        let f32 x ← (col + random_unit(pixel, seed, 0)) * scale - field
+        let f32 y ← field - (row + random_unit(pixel, seed, 1)) * scale
+        let _ ray ← unit(vec(x, y, -1.0))
+        ox[[i]] ← setup[[0]]
+        oy[[i]] ← setup[[1]]
+        oz[[i]] ← setup[[2]]
+        dx[[i]] ← ray[0]
+        dy[[i]] ← ray[1]
+        dz[[i]] ← ray[2]
+        wr[[i]] ← 1.0
+        wg[[i]] ← 1.0
+        wb[[i]] ← 1.0
+        active[[i]] ← 1.0
+    }
+}
+
+# Convert the packed hit back to the original pixel, then produce one
+# continuation and at most one finite shadow segment from the same origin.
+@ public
+kernel scatter<size R, size T>(tf32[R] prefix, ti32[R] ids, tf32[R] distances,
+    tf32[R] nx, tf32[R] ny, tf32[R] nz, tf32[T, 3] colors, tf32[12] setup,
+    mut tf32[R] ox, mut tf32[R] oy, mut tf32[R] oz, mut tf32[R] dx, mut tf32[R] dy, mut tf32[R] dz,
+    mut tf32[R] wr, mut tf32[R] wg, mut tf32[R] wb, mut tf32[R] active,
+    mut tf32[R] sx, mut tf32[R] sy, mut tf32[R] sz, mut tf32[R] limits, mut tf32[R] shadow,
+    mut tf32[R] pr, mut tf32[R] pg, mut tf32[R] pb, i32 sample, i32 bounce) → void {
+    for from active with prefix at [i] thread lane let live with rank {
+        mut _ pending ← vec(0.0, 0.0, 0.0)
+        mut f32 next ← 0.0
+        mut f32 cast_ray ← 0.0
+        mut f32 limit ← 0.0
+        if live ≻ 0.0 {
+            let _ slot ← (rank ↦ i32 via floor ⊥ 0) - 1
+            let _ id ← ids[[slot]]
+            let _ o ← vec(ox[[i]], oy[[i]], oz[[i]])
+            let _ d ← vec(dx[[i]], dy[[i]], dz[[i]])
+            let _ lamp ← vec(setup[[4]], setup[[5]], setup[[6]])
+            let _ span ← [setup[[7]], setup[[8]]] ↦ vf32[2]
+            let f32 t ← distances[[slot]]
+            if sees_lamp(o, d, lamp, span, t) {
+                if bounce ≡ 0 then pending ← vec(1.0, 1.0, 1.0)
+            } elif id ≽ 0 {
+                let _ row ← id % 67108864
+                let _ color ← vec(colors[[row, 0]], colors[[row, 1]], colors[[row, 2]])
+                let _ weight ← vec(wr[[i]], wg[[i]], wb[[i]]) ⊙ color
+                let _ face ← vec(nx[[slot]], ny[[slot]], nz[[slot]])
+                let f32 side ← when (face ⋅ d) ≻ 0.0 then -1.0 else 1.0
+                let _ n ← face * side
+                let _ point ← o + d * t + n * 0.0001
+                let _ pixel ← i ↦ u32 ⊥ 0
+                let _ seed ← sample ↦ u32 ⊥ 0
+                let u32 dim ← (bounce ↦ u32 ⊥ 0) * 4 + 2
+                let f32 u ← random_unit(pixel, seed, dim)
+                let f32 v ← random_unit(pixel, seed, dim + 1)
+                let _ delta ← lamp + vec((u - 0.5) * span[0], 0.0, (v - 0.5) * span[1]) - point
+                let f32 r2 ← delta ⋅ delta
+                if delta[1] ≻ 0.0 and r2 ≻ 0.00000001 {
+                    let f32 distance ← √ r2
+                    let _ to_light ← delta / distance
+                    let f32 cosine ← n ⋅ to_light
+                    if cosine ≻ 0.0 {
+                        let f32 light ← span[0] * span[1] * cosine * to_light[1] / (3.14159265359 * r2)
+                        pending ← weight * light
+                        sx[[i]] ← to_light[0]
+                        sy[[i]] ← to_light[1]
+                        sz[[i]] ← to_light[2]
+                        limit ← distance
+                        cast_ray ← 1.0
+                    }
+                }
+                let _ out ← hemisphere(n, random_unit(pixel, seed, dim + 2), random_unit(pixel, seed, dim + 3))
+                ox[[i]] ← point[0]
+                oy[[i]] ← point[1]
+                oz[[i]] ← point[2]
+                dx[[i]] ← out[0]
+                dy[[i]] ← out[1]
+                dz[[i]] ← out[2]
+                wr[[i]] ← weight[0]
+                wg[[i]] ← weight[1]
+                wb[[i]] ← weight[2]
+                next ← 1.0
+            }
+        }
+        active[[i]] ← next
+        limits[[i]] ← limit
+        shadow[[i]] ← cast_ray
+        pr[[i]] ← pending[0]
+        pg[[i]] ← pending[1]
+        pb[[i]] ← pending[2]
+    }
+}
+
+@ public
+kernel resolve<size R>(tf32[R] shadow, tf32[R] prefix, ti32[R] blockers,
+    tf32[R] pr, tf32[R] pg, tf32[R] pb, tf32[12] setup,
+    mut tf32[R] red, mut tf32[R] green, mut tf32[R] blue) → void {
+    for from shadow with prefix at [i] thread lane let test_ray with rank {
+        mut bool visible ← true
+        if test_ray ≻ 0.0 {
+            let _ slot ← (rank ↦ i32 via floor ⊥ 0) - 1
+            visible ← blockers[[slot]] ≺ 0
+        }
+        if visible {
+            red[[i]] ← red[[i]] + pr[[i]] * setup[[9]]
+            green[[i]] ← green[[i]] + pg[[i]] * setup[[10]]
+            blue[[i]] ← blue[[i]] + pb[[i]] * setup[[11]]
+        }
+    }
+}
+
+# Add a range of paths to the linear film, preserving absolute sample IDs.
+# Use zeroed output planes on the first call, then normalize by total samples.
+@ public
+fn render_triangles<size T, size M, size R>(tf32[T, 9] triangles, tf32[M, 6] bounds, ti32[M] primitive, ti32[M] escape,
+    tf32[T, 3] colors, tf32[12] setup, int width, int first, int samples, int depth,
+    mut tf32[R] red, mut tf32[R] green, mut tf32[R] blue) → void ⇥ string {
+    if width ≺ 1 or width ≻ 4096 or R ≢ width * width then throw "invalid film extent"
+    if samples ≺ 1 or samples ≻ 65536 or first ≺ 0 or first ≻ 2147483647 - samples then throw "invalid sample range"
+    if depth ≺ 1 or depth ≻ 32 then throw "invalid bounce limit"
+    if T ≡ 0 or M ≢ 2 * T - 1 then throw "invalid triangle hierarchy"
+    for from colors at [i, j] let channel {
+        if ¬(channel ≽ 0.0 and channel ≼ 1.0) then throw "invalid triangle albedo"
+    }
+    let tf32[R] lower ← tf32[R] {}
+    mut tf32[R] far ← tf32[R] {}
+    for exclusive R let i {
+        far[[i]] ← 1.0e20
+    }
+    mut tf32[R] ox ← tf32[R] {}
+    mut tf32[R] oy ← tf32[R] {}
+    mut tf32[R] oz ← tf32[R] {}
+    mut tf32[R] dx ← tf32[R] {}
+    mut tf32[R] dy ← tf32[R] {}
+    mut tf32[R] dz ← tf32[R] {}
+    mut tf32[R] wr ← tf32[R] {}
+    mut tf32[R] wg ← tf32[R] {}
+    mut tf32[R] wb ← tf32[R] {}
+    mut tf32[R] active ← tf32[R] {}
+    mut tf32[R] sx ← tf32[R] {}
+    mut tf32[R] sy ← tf32[R] {}
+    mut tf32[R] sz ← tf32[R] {}
+    mut tf32[R] limits ← tf32[R] {}
+    mut tf32[R] shadow ← tf32[R] {}
+    mut tf32[R] pr ← tf32[R] {}
+    mut tf32[R] pg ← tf32[R] {}
+    mut tf32[R] pb ← tf32[R] {}
+    mut tf32[R] prefix ← tf32[R] {}
+    mut tf32[R] qx ← tf32[R] {}
+    mut tf32[R] qy ← tf32[R] {}
+    mut tf32[R] qz ← tf32[R] {}
+    mut tf32[R] qdx ← tf32[R] {}
+    mut tf32[R] qdy ← tf32[R] {}
+    mut tf32[R] qdz ← tf32[R] {}
+    mut tf32[R] upper ← tf32[R] {}
+    mut tf32[R] distance ← tf32[R] {}
+    mut tf32[R] u ← tf32[R] {}
+    mut tf32[R] v ← tf32[R] {}
+    mut tf32[R] nx ← tf32[R] {}
+    mut tf32[R] ny ← tf32[R] {}
+    mut tf32[R] nz ← tf32[R] {}
+    mut ti32[R] ids ← ti32[R] {}
+    mut ti32[R] tests ← ti32[R] {}
+    let int end ← first + samples
+    do device {
+        for range first ‥ end let sample {
+            primary(setup, width ↦ i32, sample ↦ i32, mut ox, mut oy, mut oz, mut dx, mut dy, mut dz,
+                mut wr, mut wg, mut wb, mut active)
+            for exclusive depth let bounce {
+                prefix ← bvh.ranks(active)
+                bvh.compact(far, prefix, ox, oy, oz, dx, dy, dz, mut qx, mut qy, mut qz, mut qdx, mut qdy, mut qdz, mut upper)
+                bvh.trace(qx, qy, qz, qdx, qdy, qdz, lower, upper, triangles, bounds, primitive, escape,
+                    mut ids, mut distance, mut u, mut v, mut nx, mut ny, mut nz, mut tests, 0)
+                scatter(prefix, ids, distance, nx, ny, nz, colors, setup,
+                    mut ox, mut oy, mut oz, mut dx, mut dy, mut dz, mut wr, mut wg, mut wb, mut active,
+                    mut sx, mut sy, mut sz, mut limits, mut shadow, mut pr, mut pg, mut pb, sample ↦ i32, bounce ↦ i32)
+                prefix ← bvh.ranks(shadow)
+                bvh.compact(limits, prefix, ox, oy, oz, sx, sy, sz, mut qx, mut qy, mut qz, mut qdx, mut qdy, mut qdz, mut upper)
+                bvh.trace(qx, qy, qz, qdx, qdy, qdz, lower, upper, triangles, bounds, primitive, escape,
+                    mut ids, mut distance, mut u, mut v, mut nx, mut ny, mut nz, mut tests, 1)
+                resolve(shadow, prefix, ids, pr, pg, pb, setup, mut red, mut green, mut blue)
+            }
+        }
+    } catch err {
+        throw err
     }
 }
 
