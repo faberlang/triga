@@ -31,9 +31,10 @@ surface. The module list is in [`README.md`](README.md).
 - No `@ externa` or `@ subsidia`. Optional fields use `sponte`.
 - Do not move modules into Norma unless asked.
 - Triga owns its graphics stage contracts: `Vertex`, `Fragment` and
-  `Position` in `triga:shader`, bound to WGSL in `bindings/wgsl.toml` (read
-  through `[target.wgsl-text]` in `faber.toml`). A stage is a typed function;
-  apply the contract bare (`@ Vertex`), not qualified.
+  `Position` in `triga:shader`, bound to WGSL in `bindings/wgsl.toml`, which
+  is reference-only now that `faber.toml` declares only
+  `targets = ["rust", "ts"]`. A stage is a typed function; apply the contract
+  bare (`@ Vertex`), not qualified.
 
 ## Tests and exempla
 
@@ -56,14 +57,27 @@ surface. The module list is in [`README.md`](README.md).
 ./scripta/check
 ```
 
-It runs `faber check` on the library and on each exemplum, `faber corpus` on
-the exempla that carry expected output, `faber emit -t wgsl-text` plus `naga`
-on the exempla that declare stages, `faber verify-library --target wgsl-text`,
-then `faber test` on the package. It takes about 11 seconds on a default
-build and about 20 seconds with the WGSL steps (measured 2026-11-27). The
-WGSL steps need a faber built with `--features mir-wgsl`; a default build
-reports them as skipped. Point `FABER_BIN` at such a build to run them. The presenter has its own driver:
-`./scripta/host check` and `./scripta/host serve`.
+It runs `faber check` on the library and on each exemplum, and `faber corpus`
+on the exempla that carry expected output. WGSL handling is split in two.
+Stage emission is reported separately: the driver tries `faber emit -t
+wgsl-text` (plus `naga` on the output) on exempla that declare stages and,
+when the emitter is present, `faber verify-library --target wgsl-text` on the
+bindings. A missing emitter is reported as unavailable and passes unless
+`--require-emission` is passed, which makes its absence fatal; an installed
+emitter or verifier that rejects a shader or binding always fails the check.
+For tracked WGSL (`corpus/buenos-aires/city.wgsl`, the
+`corpus/webgl-animation-*/assets/*.wgsl` files and
+`host/public/generated/graphics.wgsl`), `naga` is required: the check fails
+when `naga` is absent.
+
+It then builds the Buenos Aires scene (`faber check` on `ciudad.fab` plus
+`build.py`), runs the BVH, relight and Cornell CPU checks
+(`scripta/check-bvh`, `scripta/check-relight`, `scripta/check-cornell`), and
+finally `faber test` on the package. `--browser` is optional and additionally
+checks actual WebGPU playback of the Buenos Aires demo; without it, playback
+is reported as skipped. Point `FABER_BIN` at another faber build to select
+the compiler. The presenter has its own driver: `./scripta/host check` and
+`./scripta/host serve`.
 
 ## Releases
 
